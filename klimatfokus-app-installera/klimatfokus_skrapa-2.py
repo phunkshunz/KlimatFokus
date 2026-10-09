@@ -1,0 +1,1228 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Klimatfokus Skrapa  v1.0
+=========================
+Lokal hjälpreda som letar upp uppgifter om företag (org.nr, adress, telefon,
+e-post, hemsida, kontaktpersoner) och skickar förslag till Klimatfokus-appen.
+
+Källor: DuckDuckGo, Bing, allabolag.se, merinfo.se och företagets egen sajt.
+
+Starta:      python klimatfokus_skrapa.py          (Windows: dubbelklicka starta_skrapan.bat; Mac: python3 klimatfokus_skrapa.py)
+Testa:       python klimatfokus_skrapa.py --test "Ica Bergvreten" --ort Enköping
+Kräver bara Python 3.8+ (inga extra paket).
+
+Hur den beter sig
+ - Lyssnar bara på din egen dator (127.0.0.1) och svarar bara appen.
+ - Går långsamt med flit (2-3 sek mellan anrop per sajt) så du inte blir blockerad.
+ - Blir en sajt blockerad (captcha/403/429) pausas just den källan i 15 minuter.
+ - Följer robots.txt på företagens egna sajter.
+ - Sparar resultat i klimatfokus_skrapa_cache.json i 30 dagar (inga onödiga omsökningar).
+ - Allt som hittas är FÖRSLAG med källa och säkerhet. Appen skriver aldrig över något
+   utan att du godkänner.
+
+OBS: allabolag.se och merinfo.se förbjuder i sina användarvillkor automatiserad
+insamling. Använd lågt tempo, för eget bruk, och stäng av källorna i appen om du
+vill vara helt säker. Sajterna kan också ändra sin layout – kör --test om en källa
+slutar ge träffar.
+"""
+import sys, os, re, json, time, random, threading, argparse, hashlib, unicodedata
+import gzip, zlib, base64, ssl, html as htmllib
+import urllib.request, urllib.parse, urllib.error
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from html.parser import HTMLParser
+from urllib import robotparser
+
+VERSION = '1.2'
+PORT = 8765
+HERE = os.path.dirname(os.path.abspath(__file__))
+CACHE_FILE = os.path.join(HERE, 'klimatfokus_skrapa_cache.json')
+CACHE_DAYS = 30
+UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
+      'Chrome/124.0 Safari/537.36')
+
+ALL_SOURCES = ['ddg', 'bing', 'allabolag', 'merinfo', 'sajt']
+SOURCE_NAMES = {'ddg': 'DuckDuckGo', 'bing': 'Bing', 'allabolag': 'allabolag.se',
+                'merinfo': 'merinfo.se', 'sajt': 'Företagets sajt'}
+# Ändra här om en sajt byter adress till sin sökning
+SEARCH_URLS = {
+    'ddg': ['https://html.duckduckgo.com/html/?q={q}'],
+    'bing': ['https://www.bing.com/search?q={q}&setlang=sv&cc=SE'],
+    'allabolag': ['https://www.allabolag.se/what/{q}'],
+    'merinfo': ['https://www.merinfo.se/search?q={q}'],
+}
+GAP = {'html.duckduckgo.com': 3.0, 'www.bing.com': 2.5, 'www.allabolag.se': 3.0,
+       'www.merinfo.se': 3.0}
+DEFAULT_GAP = 1.5
+BLOCK_PAUSE = 15 * 60
+MAX_SECONDS_PER_COMPANY = 75
+
+# Domäner som är register/kataloger/sociala medier – aldrig företagets egen hemsida
+DIRECTORY_DOMAINS = (
+    'allabolag.', 'merinfo.', 'hitta.', 'eniro.', 'ratsit.', 'proff.', 'bolagsfakta.', 'upplysning.',
+    'bolagsverket.', 'creditsafe.', 'kompass.', 'linkedin.', 'facebook.', 'instagram.', 'twitter.',
+    'x.com', 'youtube.', 'wikipedia.', 'google.', 'bing.', 'duckduckgo.', 'yelp.', 'tripadvisor.',
+    'foretagsfakta.', 'bokadirekt.', 'krak.', 'gulasidorna.', 'infobel.', 'europages.', 'dnb.',
+    'syna.', 'biznode.', 'bisnode.', 'lexbase.', 'mrkoll.', 'birthday.', 'sverigeforetag.',
+    'foretagsupplysningen.', 'bolagslistan.', 'firmenpresse.', 'tiktok.', 'pinterest.', 'reddit.',
+    'sok.', 'webbkoll.', 'tidningar.', 'dagensindustri.', 'svd.', 'dn.se', 'poit.', 'kommun.',
+)
+STOP_TOKENS = {'ab', 'aktiebolag', 'publ', 'hb', 'kb', 'ek', 'för', 'förening', 'ekonomisk', 'i', 'och',
+               'the', 'of', 'sverige', 'sweden', 'svenska'}
+
+_lock = threading.Lock()
+_last_hit = {}
+_down_until = {}
+_cache = None
+_robots = {}
+_work = threading.Semaphore(1)
+
+
+class Blocked(Exception):
+    pass
+
+
+# ----------------------------------------------------------------- hjälpare
+def nfc(s):
+    return unicodedata.normalize('NFC', s or '')
+
+
+def norm_tokens(name):
+    s = nfc(name).lower()
+    s = re.sub(r'\([^)]*\)', ' ', s)
+    s = s.replace('&', ' och ')
+    s = re.sub(r'[^0-9a-zåäöéü]+', ' ', s)
+    out = []
+    for t in s.split():
+        if t in STOP_TOKENS:
+            continue
+        if t.startswith('bostadsrättsförening'):
+            t = 'brf'
+        out.append(t)
+    return out
+
+
+def name_sim(a, b):
+    A, B = set(norm_tokens(a)), set(norm_tokens(b))
+    if not A or not B:
+        return 0.0
+    inter = len(A & B)
+    return 0.5 * inter / len(A | B) + 0.5 * inter / min(len(A), len(B))
+
+
+def luhn_ok(d):
+    s = 0
+    for i, c in enumerate(reversed(d)):
+        n = int(c) * (2 if i % 2 else 1)
+        s += n - 9 if n > 9 else n
+    return s % 10 == 0
+
+
+def valid_orgnr(raw):
+    d = re.sub(r'\D', '', raw or '')
+    if len(d) == 12 and d[:2] in ('16', '19', '20'):
+        d = d[2:]
+    if len(d) != 10 or d[0] == '0' or not luhn_ok(d):
+        return None
+    if int(d[2:4]) < 20:        # tredje siffran >= 2 för juridiska personer
+        return None
+    return d[:6] + '-' + d[6:]
+
+
+AREA3 = {'011', '013', '016', '018', '019', '021', '023', '026', '031', '033', '035', '036', '040', '042',
+         '044', '046', '054', '060', '063', '090', '020', '010'}
+
+
+def _group(rest):
+    n = len(rest)
+    if n <= 4:
+        return rest
+    if n == 5:
+        return rest[:3] + ' ' + rest[3:]
+    if n == 6:
+        return rest[:2] + ' ' + rest[2:4] + ' ' + rest[4:]
+    if n == 7:
+        return rest[:3] + ' ' + rest[3:5] + ' ' + rest[5:]
+    return rest[:-4] + ' ' + rest[-4:-2] + ' ' + rest[-2:]
+
+
+def fmt_phone(d):
+    """Svenskt nummer (siffror med inledande 0) -> läsbart format."""
+    if d.startswith('08'):
+        return '08-' + _group(d[2:])
+    if d.startswith('07') and len(d) == 10:
+        return d[:3] + '-' + d[3:6] + ' ' + d[6:8] + ' ' + d[8:]
+    if d[:3] in AREA3:
+        return d[:3] + '-' + _group(d[3:])
+    return d[:4] + '-' + _group(d[4:])
+
+
+PHONE_RE = re.compile(r'(?<![\w.,@/-])((?:\+46|0046|0)[\d\s\-.()]{6,18}\d)(?!\d)')
+
+
+def find_phones(text):
+    """Returnerar [(visningsnummer, siffror, position)]."""
+    out = []
+    for m in PHONE_RE.finditer(text):
+        raw = m.group(1)
+        if re.match(r'\d{4}-\d{2}-\d{2}', raw):
+            continue
+        s = raw.replace('(0)', '')
+        digits = re.sub(r'\D', '', s)
+        if s.startswith('+46') or s.startswith('0046'):
+            digits = '0' + (digits[2:] if s.startswith('+46') else digits[4:])
+        if not (8 <= len(digits) <= 10) or digits.startswith('00') or not digits.startswith('0'):
+            continue
+        if digits[1] == '0':
+            continue
+        out.append((fmt_phone(digits), digits, m.start()))
+    return out
+
+
+EMAIL_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._%+\-]*@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}')
+BAD_EMAIL_PARTS = ('sentry', 'example.', 'domain.', 'wixpress', 'yourname', 'email.com', 'noreply',
+                   'no-reply', 'donotreply', 'user@', 'name@', 'test@', '@2x', 'godaddy', 'cloudflare')
+BAD_EMAIL_END = ('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.js', '.css')
+
+
+def deobfuscate(text):
+    t = re.sub(r'\s*[\[(]\s*(?:at|snabel-?a|snabel a)\s*[\])]\s*', '@', text, flags=re.I)
+    t = re.sub(r'\s+snabel-?a\s+', '@', t, flags=re.I)
+    t = re.sub(r'\s*[\[(]\s*(?:dot|punkt)\s*[\])]\s*', '.', t, flags=re.I)
+    return t
+
+
+def find_emails(text):
+    out = []
+    for m in EMAIL_RE.finditer(deobfuscate(text)):
+        e = m.group(0).lower().rstrip('.')
+        if any(b in e for b in BAD_EMAIL_PARTS) or e.endswith(BAD_EMAIL_END):
+            continue
+        out.append(e)
+    return out
+
+
+STREET_RE = re.compile(
+    r'(?P<street>[A-ZÅÄÖ][^\n,;|]{2,45}?\s\d{1,3}(?:\s?[A-Za-z])?(?:\s?[-–]\s?\d{1,3})?)'
+    r'\s*[,|\n ]\s*(?:SE[- ])?(?P<zip>\d{3}\s?\d{2})\s+(?P<city>[A-ZÅÄÖ][A-Za-zåäöÅÄÖ\-]+(?:\s[A-ZÅÄÖ][a-zåäö]+)?)')
+BOX_RE = re.compile(
+    r'(?P<street>(?:Box|Postbox|Postfack)\s\d{1,6})\s*[,|\n ]\s*(?:SE[- ])?(?P<zip>\d{3}\s?\d{2})\s+'
+    r'(?P<city>[A-ZÅÄÖ][A-Za-zåäöÅÄÖ\-]+(?:\s[A-ZÅÄÖ][a-zåäö]+)?)')
+ADDR_LABELS = re.compile(r'^(?:besöksadress|postadress|utdelningsadress|gatuadress|adress|kontor|besök|besöker oss|'
+                         r'hitta hit|vi finns på|vårt kontor|huvudkontor|post|address|visit us)\s*[:\-]?\s*', re.I)
+
+
+def find_addresses(text):
+    out = []
+    for kind, rx in (('besök', STREET_RE), ('box', BOX_RE)):
+        for m in rx.finditer(text):
+            street = ADDR_LABELS.sub('', m.group('street').strip())
+            street = ADDR_LABELS.sub('', street).strip(' ,')
+            if len(street) < 4 or not re.search(r'[A-Za-zåäöÅÄÖ]', street):
+                continue
+            if kind == 'besök' and re.match(r'(?:box|postbox|postfack)\b', street, re.I):
+                continue
+            out.append({'street': street, 'zip': re.sub(r'\D', '', m.group('zip')),
+                        'city': m.group('city').strip(), 'kind': kind, 'pos': m.start()})
+    return out
+
+
+# --------------------------------------------------------------- HTML-tolkning
+class PageParser(HTMLParser):
+    BLOCK = {'p', 'div', 'li', 'br', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article',
+             'address', 'footer', 'header', 'ul', 'ol', 'table', 'dt', 'dd', 'blockquote', 'form', 'main'}
+    SKIP = {'script', 'style', 'noscript', 'svg', 'template', 'head'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out = []
+        self.skip = 0
+        self.links = []
+        self.title = ''
+        self._in_title = False
+        self._a = None
+        self._h1 = False
+        self.h1 = ''
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == 'title':
+            self._in_title = True
+            return
+        if tag in self.SKIP:
+            self.skip += 1
+            return
+        if tag in self.BLOCK:
+            self.out.append('\n')
+        if tag == 'td' or tag == 'th':
+            self.out.append('\t')
+        if tag == 'h1':
+            self._h1 = True
+        if tag == 'a':
+            self._a = [a.get('href') or '', []]
+
+    def handle_endtag(self, tag):
+        if tag == 'title':
+            self._in_title = False
+            return
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+            return
+        if tag in self.BLOCK:
+            self.out.append('\n')
+        if tag == 'h1':
+            self._h1 = False
+        if tag == 'a' and self._a is not None:
+            self.links.append((self._a[0], ' '.join(''.join(self._a[1]).split())))
+            self._a = None
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+            return
+        if self.skip:
+            return
+        self.out.append(data)
+        if self._a is not None:
+            self._a[1].append(data)
+        if self._h1:
+            self.h1 += ' ' + data
+
+    def text(self):
+        t = ''.join(self.out).replace('\xa0', ' ')
+        lines = [re.sub(r'[ \t]+', ' ', l).strip() for l in t.split('\n')]
+        return '\n'.join(l for l in lines if l)
+
+
+def parse_page(html_text):
+    p = PageParser()
+    try:
+        p.feed(html_text)
+        p.close()
+    except Exception:
+        pass
+    return p
+
+
+def script_jsons(html_text):
+    """JSON-LD och __NEXT_DATA__ / andra JSON-block."""
+    out = []
+    for m in re.finditer(r'<script[^>]*?(?:type=["\']application/(?:ld\+)?json["\']|id=["\']__NEXT_DATA__["\'])[^>]*>(.*?)</script>',
+                         html_text, re.S | re.I):
+        try:
+            out.append(json.loads(m.group(1).strip()))
+        except Exception:
+            continue
+    return out
+
+
+def walk(obj):
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from walk(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from walk(v)
+
+
+def _s(v):
+    if isinstance(v, str):
+        return v.strip()
+    if isinstance(v, (int, float)):
+        return str(v)
+    return ''
+
+
+ORG_KEYS = {'orgnr', 'orgnumber', 'organisationnumber', 'organizationnumber', 'organisationsnummer',
+            'orgnummer', 'registrationnumber', 'organisation_number', 'org_nr', 'vatid', 'taxid'}
+NAME_KEYS = ('legalname', 'name', 'companyname', 'displayname', 'foretagsnamn', 'company_name', 'firmanamn')
+WEB_KEYS = ('homepage', 'website', 'hemsida', 'webbplats', 'web', 'homepageurl', 'websiteurl')
+
+
+def company_dicts(objs):
+    """Hittar 'företagsliknande' dictar i JSON (JSON-LD eller sajtens egen data)."""
+    found = []
+    for root in objs:
+        for d in walk(root):
+            low = {str(k).lower(): v for k, v in d.items()}
+            info = {'orgnr': None, 'name': '', 'phones': [], 'emails': [], 'street': '', 'zip': '',
+                    'city': '', 'website': '', 'persons': []}
+            for k in ORG_KEYS:
+                if k in low and valid_orgnr(re.sub(r'^SE', '', _s(low[k]))[:12]):
+                    info['orgnr'] = valid_orgnr(re.sub(r'^SE', '', _s(low[k]))[:12])
+            for k in NAME_KEYS:
+                if _s(low.get(k)):
+                    info['name'] = _s(low[k])
+                    break
+            for k, v in low.items():
+                if ('phone' in k or k.startswith('tel') or 'telefon' in k) and _s(v):
+                    for disp, dig, _ in find_phones(_s(v)):
+                        info['phones'].append((disp, dig))
+                if 'mail' in k and _s(v):
+                    info['emails'] += find_emails(_s(v))
+                if k in WEB_KEYS and re.match(r'https?://', _s(v)):
+                    info['website'] = _s(v)
+            addr = None
+            for k in ('address', 'visitoraddress', 'besoksadress', 'postaladdress', 'streetaddress', 'location'):
+                if k in low:
+                    addr = low[k]
+                    break
+            flat = {}
+            for src in (addr if isinstance(addr, dict) else {}, low):
+                for k, v in (src.items() if isinstance(src, dict) else []):
+                    flat.setdefault(str(k).lower(), v)
+            if _s(flat.get('streetaddress') or flat.get('street') or flat.get('gatuadress') or flat.get('addressline1')):
+                info['street'] = _s(flat.get('streetaddress') or flat.get('street') or flat.get('gatuadress') or flat.get('addressline1'))
+                info['zip'] = re.sub(r'\D', '', _s(flat.get('postalcode') or flat.get('zipcode') or flat.get('zip') or flat.get('postnr')))
+                info['city'] = _s(flat.get('addresslocality') or flat.get('city') or flat.get('postort') or flat.get('town') or flat.get('locality'))
+            elif isinstance(addr, str) and addr.strip():
+                am = find_addresses(addr)
+                if am:
+                    info['street'], info['zip'], info['city'] = am[0]['street'], am[0]['zip'], am[0]['city']
+            t = low.get('@type')
+            types = ' '.join(t) if isinstance(t, list) else _s(t)
+            if 'person' in types.lower() and _s(low.get('name')):
+                info['persons'].append({'namn': _s(low.get('name')), 'roll': _s(low.get('jobtitle')),
+                                        'epost': (find_emails(_s(low.get('email'))) or [''])[0],
+                                        'tel': (find_phones(_s(low.get('telephone'))) or [('',)])[0][0]})
+            if info['orgnr'] or info['phones'] or info['emails'] or info['street'] or info['persons']:
+                found.append(info)
+    return found
+
+
+# ----------------------------------------------------------------- nätverk
+def polite(host):
+    gap = GAP.get(host, DEFAULT_GAP)
+    with _lock:
+        now = time.time()
+        wait = _last_hit.get(host, 0) + gap - now
+        _last_hit[host] = now + max(wait, 0) + random.uniform(0, 0.5)
+    if wait > 0:
+        time.sleep(wait + random.uniform(0, 0.5))
+
+
+def decode_body(raw, headers):
+    enc = (headers.get('Content-Encoding') or '').lower()
+    try:
+        if enc == 'gzip':
+            raw = gzip.decompress(raw)
+        elif enc == 'deflate':
+            raw = zlib.decompress(raw)
+    except Exception:
+        pass
+    cs = None
+    m = re.search(r'charset=([\w\-]+)', headers.get('Content-Type') or '', re.I)
+    if m:
+        cs = m.group(1)
+    if not cs:
+        m = re.search(rb'<meta[^>]+charset=["\']?([\w\-]+)', raw[:4096], re.I)
+        cs = m.group(1).decode('ascii', 'ignore') if m else 'utf-8'
+    try:
+        return raw.decode(cs, 'replace')
+    except LookupError:
+        return raw.decode('utf-8', 'replace')
+
+
+BLOCK_MARKERS = ('just a moment', 'cf-challenge', 'challenge-platform', 'captcha', 'anomaly-modal',
+                 'bots use duckduckgo', 'unusual traffic', 'access denied', 'attention required')
+
+
+SSL_STATE = {'strict': False, 'fallback': False}
+
+
+def _ctx(verify=True):
+    c = ssl.create_default_context()
+    if not verify:
+        c.check_hostname = False
+        c.verify_mode = ssl.CERT_NONE
+        return c
+    try:
+        import certifi
+        c.load_verify_locations(certifi.where())
+    except Exception:
+        pass
+    return c
+
+
+def _urlopen(req, timeout):
+    """Öppnar URL. Om datorns certifikatkedja är trasig (vanligt på Mac eller bakom antivirus/VPN som
+    granskar trafik) läses de OFFENTLIGA sidorna ändå utan certifikatkontroll – inga inloggningar eller
+    lösenord skickas någonsin. Stäng av med --sakert."""
+    verify = not SSL_STATE['fallback']
+    try:
+        return urllib.request.urlopen(req, timeout=timeout, context=_ctx(verify))
+    except (urllib.error.URLError, ssl.SSLError) as e:
+        txt = str(e)
+        if verify and not SSL_STATE['strict'] and 'CERTIFICATE_VERIFY_FAILED' in txt:
+            SSL_STATE['fallback'] = True
+            print('\n[!] Certifikatfel på den här datorn (troligen antivirus/VPN eller saknade certifikat).')
+            print('    Fortsätter utan certifikatkontroll för denna körning – bara offentliga sidor läses.')
+            print('    Starta med --sakert för att stänga av detta.\n')
+            return urllib.request.urlopen(req, timeout=timeout, context=_ctx(False))
+        raise
+
+
+def http_get(url, timeout=11, max_bytes=1_500_000):
+    """Returnerar (slutlig_url, text). Kastar Blocked vid captcha/403/429."""
+    host = urllib.parse.urlsplit(url).netloc
+    polite(host)
+    req = urllib.request.Request(url, headers={
+        'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'sv-SE,sv;q=0.9,en;q=0.5', 'Accept-Encoding': 'gzip, deflate'})
+    try:
+        r = _urlopen(req, timeout)
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429, 503):
+            raise Blocked('HTTP %d' % e.code)
+        raise
+    ctype = (r.headers.get('Content-Type') or '').lower()
+    if ctype and not any(x in ctype for x in ('html', 'json', 'text', 'xml')):
+        raise ValueError('inte en webbsida (%s)' % ctype)
+    raw = r.read(max_bytes + 1)[:max_bytes]
+    text = decode_body(raw, r.headers)
+    if r.status == 202 and 'duckduckgo' in host:
+        raise Blocked('DuckDuckGo svarade 202 (misstänkt bot)')
+    head = text[:6000].lower()
+    if any(m in head for m in BLOCK_MARKERS) and len(text) < 60000:
+        raise Blocked('captcha/blockering')
+    return r.geturl(), text
+
+
+def robots_ok(url):
+    sp = urllib.parse.urlsplit(url)
+    base = '%s://%s' % (sp.scheme, sp.netloc)
+    rp = _robots.get(base)
+    if rp is None:
+        rp = robotparser.RobotFileParser()
+        try:
+            _, txt = http_get(base + '/robots.txt', timeout=6)
+            rp.parse(txt.splitlines())
+        except Blocked:
+            rp.parse([])
+        except Exception:
+            rp.parse([])
+        _robots[base] = rp
+    try:
+        return rp.can_fetch('*', url)
+    except Exception:
+        return True
+
+
+# ------------------------------------------------------------ sökresultat
+def decode_redirect(href):
+    if href.startswith('//'):
+        href = 'https:' + href
+    sp = urllib.parse.urlsplit(href)
+    q = urllib.parse.parse_qs(sp.query)
+    if 'duckduckgo.com' in sp.netloc and 'uddg' in q:
+        return q['uddg'][0]
+    if 'bing.com' in sp.netloc and sp.path.startswith('/ck/') and 'u' in q:
+        u = q['u'][0]
+        if u.startswith('a1'):
+            try:
+                b = u[2:] + '=' * (-len(u[2:]) % 4)
+                return base64.urlsafe_b64decode(b).decode('utf-8', 'replace')
+            except Exception:
+                return href
+    return href
+
+
+class ResultParser(HTMLParser):
+    """Plockar träffar (titel, url, utdrag) ur DuckDuckGo-html och Bing."""
+
+    def __init__(self, kind):
+        super().__init__(convert_charrefs=True)
+        self.kind = kind
+        self.results = []
+        self._cur = None
+        self._in_title_a = False
+        self._in_algo = False
+        self._in_h2 = False
+        self._snip_tag = None
+        self._snip_on_p = False
+
+    def _new(self, href):
+        self._cur = {'url': decode_redirect(href), 'title': '', 'snippet': ''}
+        self.results.append(self._cur)
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        cls = a.get('class') or ''
+        if self.kind == 'ddg':
+            if tag == 'a' and 'result__a' in cls and a.get('href'):
+                self._new(a['href'])
+                self._in_title_a = True
+            elif 'result__snippet' in cls and self._cur is not None:
+                self._snip_tag = tag
+        else:
+            if tag == 'li' and 'b_algo' in cls:
+                self._in_algo = True
+                self._cur = None
+            elif tag == 'h2' and self._in_algo:
+                self._in_h2 = True
+            elif tag == 'a' and self._in_h2 and a.get('href') and self._cur is None:
+                self._new(a['href'])
+                self._in_title_a = True
+            elif tag == 'p' and self._cur is not None and not self._cur['snippet']:
+                self._snip_on_p = True
+
+    def handle_endtag(self, tag):
+        if tag == 'a':
+            self._in_title_a = False
+        if tag == 'h2':
+            self._in_h2 = False
+        if tag == 'p':
+            self._snip_on_p = False
+        if self._snip_tag and tag == self._snip_tag:
+            self._snip_tag = None
+
+    def handle_data(self, data):
+        if self._cur is None:
+            return
+        if self._in_title_a:
+            self._cur['title'] += data
+        elif self._snip_tag or self._snip_on_p:
+            self._cur['snippet'] += data
+
+
+def parse_search(kind, text):
+    p = ResultParser(kind)
+    try:
+        p.feed(text)
+        p.close()
+    except Exception:
+        pass
+    out = []
+    for r in p.results:
+        r['title'] = ' '.join(r['title'].split())
+        r['snippet'] = ' '.join(r['snippet'].split())
+        if re.match(r'https?://', r['url']):
+            out.append(r)
+    return out
+
+
+def domain_of(url):
+    h = urllib.parse.urlsplit(url).netloc.lower()
+    return re.sub(r'^www\.', '', h)
+
+
+def is_directory(url):
+    d = domain_of(url)
+    return any(x in d for x in DIRECTORY_DOMAINS)
+
+
+def site_score(name, url, title, snippet):
+    toks = [t for t in norm_tokens(name) if len(t) >= 3 and t != 'brf']
+    dom = re.sub(r'[^a-zåäö0-9]', '', domain_of(url).rsplit('.', 1)[0])
+    s = 0.0
+    if toks:
+        s += 0.55 * sum(1 for t in toks if t in dom) / len(toks)
+        joined = ''.join(toks)
+        if joined and joined in dom:
+            s += 0.2
+    s += 0.35 * max(name_sim(name, title), name_sim(name, snippet) * 0.7)
+    return min(s, 1.0)
+
+
+# ------------------------------------------------------- sidor -> uppgifter
+CONTACT_HINT = re.compile(r'kontakt|contact|om-?\s?oss|om\s+oss|about|hitta|besök|kundtjänst|medarbetare|personal|'
+                          r'styrelse|förvaltning|team|vår\s+organisation|ansvariga', re.I)
+ROLE_WORDS = [
+    ('fastighetsansvarig', 1.0), ('fastighetsförvaltare', 1.0), ('fastighetschef', 1.0), ('fastighetsskötare', 1.0),
+    ('fastighetsingenjör', 1.0), ('driftansvarig', 1.0), ('driftchef', 1.0), ('driftingenjör', 1.0),
+    ('driftstekniker', 1.0), ('driftsamordnare', 1.0), ('teknisk förvaltare', 1.0), ('teknisk chef', 1.0),
+    ('teknisk samordnare', 1.0), ('vaktmästare', 1.0), ('serviceansvarig', 0.9), ('servicechef', 0.9),
+    ('områdeschef', 0.8), ('förvaltningschef', 0.8), ('förvaltare', 0.9), ('butikschef', 0.9), ('platschef', 0.9),
+    ('restaurangchef', 0.8), ('hotellchef', 0.8), ('miljöansvarig', 0.8), ('miljösamordnare', 0.8),
+    ('säkerhetschef', 0.7), ('kvalitetschef', 0.6), ('inköpschef', 0.6), ('inköpare', 0.6), ('ekonomichef', 0.5),
+    ('kontorschef', 0.6), ('verkställande direktör', 0.7), ('vd', 0.7), ('styrelseordförande', 0.7),
+    ('ordförande', 0.7), ('kontaktperson', 0.6), ('facility manager', 0.9), ('property manager', 0.9),
+]
+ROLE_RES = [(re.compile(r'(?<![a-zåäö])' + re.escape(r) + r'[a-zåäö]{0,2}(?![a-zåäö])', re.I), r, w)
+            for r, w in sorted(ROLE_WORDS, key=lambda x: -len(x[0]))]
+NAME_RE = re.compile(r'(?<![A-Za-zÅÄÖåäöé])([A-ZÅÄÖ][a-zåäöé]{1,19}(?:[-\s][A-ZÅÄÖ][a-zåäöé]{1,19}){1,2})(?![A-Za-zÅÄÖåäöé])')
+BAD_NAME = set('''kontakt kontakta telefon tel mobil mail epost e-post adress stockholm sverige besöksadress postadress öppettider
+vår våra om oss hem start meny sök logga in hitta kundtjänst växel reception styrelse styrelsen förening föreningen
+fastighet fastigheter förvaltning drift teknik service vaktmästeri brf hsb riksbyggen sbc ab aktiebolag AB norr söder
+väst öst city centrum upplands bro ekerö enköping vallentuna håbo sundbyberg bromma kista spånga vällingby hässelby
+januari februari mars april maj juni juli augusti september oktober november december måndag tisdag onsdag torsdag
+fredag lördag söndag nyheter aktuellt press jobb karriär cookies integritet policy läs mer'''.lower().split())
+
+
+def good_name(n):
+    toks = re.split(r'[-\s]+', n.lower())
+    if len(toks) < 2 or len(toks) > 3:
+        return False
+    if any(t in BAD_NAME for t in toks):
+        return False
+    if any(r.search(n) for r, _, _ in ROLE_RES):
+        return False
+    return True
+
+
+def find_persons(text, links):
+    lines = text.split('\n')
+    out, seen = [], set()
+    for i, line in enumerate(lines):
+        role = None
+        for rx, r, w in ROLE_RES:
+            if rx.search(line):
+                role = (r, w, rx)
+                break
+        if not role:
+            continue
+        window = lines[max(0, i - 1):i + 3]
+        name = None
+        order = [line] + [lines[j] for j in (i - 1, i + 1, i + 2) if 0 <= j < len(lines)]
+        for cand in order:
+            cand_clean = role[2].sub(' ', cand)
+            for m in NAME_RE.finditer(cand_clean):
+                if good_name(m.group(1)):
+                    name = m.group(1)
+                    break
+            if name:
+                break
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        blob = '\n'.join(window)
+        em = find_emails(blob)
+        ph = find_phones(blob)
+        out.append({'namn': name, 'roll': role[0].capitalize(), 'epost': em[0] if em else '',
+                    'tel': ph[0][0] if ph else '', 'vikt': role[1], 'konf': 0.45 + 0.12 * bool(em or ph) + 0.1 * role[1]})
+    for href, txt in links:
+        if href.lower().startswith('mailto:') and txt and NAME_RE.fullmatch(txt) and good_name(txt):
+            e = (find_emails(urllib.parse.unquote(href[7:].split('?')[0])) or [''])[0]
+            if txt.lower() not in seen and e:
+                seen.add(txt.lower())
+                out.append({'namn': txt, 'roll': '', 'epost': e, 'tel': '', 'vikt': 0.5, 'konf': 0.5})
+    out.sort(key=lambda p: -p['konf'])
+    return out[:6]
+
+
+def extract_page(html_text, url, strict=False):
+    """Plockar ut uppgifter ur en sida. strict=True för katalogsidor (mindre regex-gissning)."""
+    p = parse_page(html_text)
+    text = p.text()
+    res = {'title': ' '.join(p.title.split()), 'h1': ' '.join(p.h1.split()), 'links': p.links, 'text': text,
+           'emails': {}, 'phones': {}, 'addrs': [], 'orgnrs': {}, 'persons': [], 'website': ''}
+    jsons = script_jsons(html_text)
+    for c in company_dicts(jsons):
+        for disp, dig in c['phones']:
+            res['phones'].setdefault(dig, [disp, 0.0])[1] = max(res['phones'].get(dig, [disp, 0])[1], 0.75)
+        for e in c['emails']:
+            res['emails'][e] = max(res['emails'].get(e, 0), 0.7)
+        if c['street']:
+            res['addrs'].append({'street': c['street'], 'zip': c['zip'], 'city': c['city'], 'conf': 0.78})
+        if c['orgnr']:
+            res['orgnrs'][c['orgnr']] = max(res['orgnrs'].get(c['orgnr'], 0), 0.6)
+        if c['website'] and not res['website']:
+            res['website'] = c['website']
+        res['persons'] += [dict(pp, konf=0.6, vikt=0.8) for pp in c['persons']]
+    for href, txt in p.links:
+        hl = href.lower()
+        if hl.startswith('mailto:'):
+            for e in find_emails(urllib.parse.unquote(href[7:].split('?')[0])):
+                res['emails'][e] = max(res['emails'].get(e, 0), 0.72)
+        elif hl.startswith('tel:'):
+            for disp, dig, _ in find_phones(urllib.parse.unquote(href[4:])) or []:
+                cur = res['phones'].get(dig, [disp, 0.0])
+                res['phones'][dig] = [disp, max(cur[1], 0.72)]
+    if not strict:
+        for e in find_emails(text):
+            res['emails'][e] = max(res['emails'].get(e, 0), 0.55)
+        for disp, dig, pos in find_phones(text):
+            before = text[max(0, pos - 25):pos].lower()
+            if 'fax' in before or 'bankgiro' in before or 'plusgiro' in before or 'org' in before:
+                continue
+            kw = re.search(r'tel|telefon|växel|ring|kundtjänst|kontakt|reception|mobil|tfn', before)
+            cur = res['phones'].get(dig, [disp, 0.0])
+            res['phones'][dig] = [disp, max(cur[1], 0.62 if kw else 0.4)]
+        for a in find_addresses(text):
+            res['addrs'].append({'street': a['street'], 'zip': a['zip'], 'city': a['city'],
+                                 'conf': 0.55 if a['kind'] == 'besök' else 0.4})
+        for m in re.finditer(r'(?:org(?:anisations)?\.?\s?(?:nr|nummer)\.?[:\s]*|org\.nr[:\s]*)(\d{6}[-\s]?\d{4})',
+                             text, re.I):
+            o = valid_orgnr(m.group(1))
+            if o:
+                res['orgnrs'][o] = max(res['orgnrs'].get(o, 0), 0.8)
+        res['persons'] += find_persons(text, p.links)
+    else:
+        for m in re.finditer(r'(?:org(?:anisations)?\.?\s?(?:nr|nummer)\.?[:\s]*)(\d{6}[-\s]?\d{4})', text, re.I):
+            o = valid_orgnr(m.group(1))
+            if o:
+                res['orgnrs'][o] = max(res['orgnrs'].get(o, 0), 0.7)
+        for a in find_addresses('\n'.join(l for i, l in enumerate(text.split('\n'))
+                                            if ADDR_LABELS.match(l) or (i and ADDR_LABELS.match(text.split('\n')[i - 1])))):
+            res['addrs'].append({'street': a['street'], 'zip': a['zip'], 'city': a['city'], 'conf': 0.5})
+    return res
+
+
+def contact_links(links, base_url):
+    host = domain_of(base_url)
+    scored = []
+    for href, txt in links:
+        if not href or href.startswith(('#', 'javascript:', 'mailto:', 'tel:')):
+            continue
+        full = urllib.parse.urljoin(base_url, href).split('#')[0]
+        if domain_of(full) != host:
+            continue
+        hay = (href + ' ' + txt).lower()
+        if CONTACT_HINT.search(hay):
+            pri = 0 if re.search(r'kontakt|contact', hay) else 1
+            scored.append((pri, len(full), full))
+    seen, out = set(), []
+    for _, _, f in sorted(scored):
+        if f not in seen:
+            seen.add(f)
+            out.append(f)
+    return out[:3]
+
+
+# -------------------------------------------------------------- aggregering
+class Agg:
+    def __init__(self):
+        self.f = {}
+
+    def add(self, field, key, value, conf, source, url='', **extra):
+        d = self.f.setdefault(field, {})
+        e = d.get(key)
+        if not e:
+            d[key] = {'v': value, 'p': 1 - conf, 'kallor': [source], 'url': url, 'best': conf, **extra}
+        else:
+            e['p'] *= (1 - conf)
+            if source not in e['kallor']:
+                e['kallor'].append(source)
+            if conf > e['best']:
+                e['best'], e['url'] = conf, url or e['url']
+                for k, v in extra.items():
+                    if v:
+                        e[k] = v
+
+    def out(self, field, limit=4):
+        rows = []
+        for e in self.f.get(field, {}).values():
+            r = {k: v for k, v in e.items() if k not in ('p', 'best')}
+            r['konf'] = round(min(0.98, 1 - e['p']), 2)
+            if field == 'kontakter':
+                r['namn'] = r['v']
+            rows.append(r)
+        rows.sort(key=lambda r: -r['konf'])
+        return rows[:limit]
+
+
+def merge_extract(agg, ex, source, url, factor, expect_ort=''):
+    for o, c in ex['orgnrs'].items():
+        agg.add('orgnr', o, o, min(0.95, c * factor), source, url)
+    for dig, (disp, c) in ex['phones'].items():
+        agg.add('telefon', dig, disp, min(0.95, c * factor), source, url)
+    for e, c in ex['emails'].items():
+        agg.add('epost', e, e, min(0.95, c * factor), source, url)
+    for a in ex['addrs']:
+        c = a['conf'] * factor
+        if expect_ort and a.get('city') and expect_ort.lower() in a['city'].lower():
+            c = min(0.95, c + 0.1)
+        key = re.sub(r'\W+', '', (a['street'] + a['zip']).lower())
+        agg.add('adress', key, a['street'], min(0.95, c), source, url, postnr=a['zip'], ort=a['city'])
+    for pp in ex['persons']:
+        agg.add('kontakter', pp['namn'].lower(), pp['namn'], min(0.9, pp.get('konf', 0.5) * factor), source, url,
+                roll=pp.get('roll', ''), epost=pp.get('epost', ''), tel=pp.get('tel', ''))
+
+
+# ---------------------------------------------------------- huvudflödet
+def clean_name(n):
+    return ' '.join(re.sub(r'\([^)]*\)', ' ', nfc(n)).split())
+
+
+def now_left(t0):
+    return MAX_SECONDS_PER_COMPANY - (time.time() - t0)
+
+
+def run_search(kind, query, st):
+    """Returnerar lista träffar; uppdaterar status-dict st."""
+    if _down_until.get(kind, 0) > time.time():
+        st.update(status='pausad', info='Blockerad nyligen – pausad %d min' % ((_down_until[kind] - time.time()) // 60 + 1))
+        return []
+    last = None
+    for tmpl in SEARCH_URLS[kind]:
+        url = tmpl.format(q=urllib.parse.quote_plus(query))
+        try:
+            final, text = http_get(url)
+        except Blocked as e:
+            _down_until[kind] = time.time() + BLOCK_PAUSE
+            st.update(status='blockerad', info=str(e))
+            return []
+        except Exception as e:
+            last = e
+            continue
+        res = parse_search(kind, text)
+        st.update(status='ok' if res else 'ingen träff', info='%d träffar' % len(res), url=final)
+        if not res:
+            st['info'] = 'Inga träffar tolkades (sidan ändrad eller ingen träff)'
+        return res
+    st.update(status='fel', info=str(last)[:120])
+    return []
+
+
+def directory_lookup(kind, req, agg, st, t0):
+    """allabolag.se / merinfo.se"""
+    if _down_until.get(kind, 0) > time.time():
+        st.update(status='pausad', info='Blockerad nyligen – pausad')
+        return ''
+    name = clean_name(req['namn'])
+    ort = req.get('ort') or req.get('kommun') or ''
+    q = req['orgnr'] if valid_orgnr(req.get('orgnr', '')) else (name + ' ' + ort).strip()
+    cand_pages = []
+    json_hit = False
+    for tmpl in SEARCH_URLS[kind]:
+        url = tmpl.format(q=urllib.parse.quote_plus(q))
+        try:
+            final, text = http_get(url)
+        except Blocked as e:
+            _down_until[kind] = time.time() + BLOCK_PAUSE
+            st.update(status='blockerad', info=str(e))
+            return ''
+        except Exception as e:
+            st.update(status='fel', info=str(e)[:120])
+            continue
+        ex = extract_page(text, final, strict=True)
+        # 1) företagsdata inbäddad i sökresultatet (JSON)
+        for c in company_dicts(script_jsons(text)):
+            if c['orgnr'] and c['name']:
+                sim = name_sim(name, c['name'])
+                if req.get('orgnr') and valid_orgnr(req['orgnr']) == c['orgnr']:
+                    sim = max(sim, 0.95)
+                if sim >= 0.55:
+                    conf = 0.5 + 0.4 * sim
+                    if ort and ort.lower() in (c['city'] or '').lower():
+                        conf = min(0.95, conf + 0.08)
+                    json_hit = True
+                    agg.add('orgnr', c['orgnr'], c['orgnr'], conf, kind, final)
+                    for disp, dig in c['phones']:
+                        agg.add('telefon', dig, disp, conf * 0.8, kind, final)
+                    for e in c['emails']:
+                        agg.add('epost', e, e, conf * 0.8, kind, final)
+                    if c['street']:
+                        agg.add('adress', re.sub(r'\W+', '', (c['street'] + c['zip']).lower()), c['street'],
+                                conf * 0.9, kind, final, postnr=c['zip'], ort=c['city'])
+                    if c['website']:
+                        agg.add('hemsida', domain_of(c['website']), c['website'], conf * 0.8, kind, final)
+        # 2) länkar till företagssidor som liknar namnet
+        for href, txt in ex['links']:
+            if not href or not txt or len(txt) < 3:
+                continue
+            full = urllib.parse.urljoin(final, href).split('#')[0]
+            if domain_of(full) != domain_of(final):
+                continue
+            if not re.search(r'/foretag|/f/|/company|/\d{10}|/org|/[a-z0-9\-]+/\d{6,}', full.lower()):
+                continue
+            sim = name_sim(name, txt)
+            if sim >= 0.5:
+                cand_pages.append((sim, full, txt))
+        if cand_pages or json_hit:
+            break
+    cand_pages.sort(reverse=True)
+    if not cand_pages:
+        st.update(status='ok' if json_hit else 'ingen träff',
+                  info='Träff i sökresultatet' if json_hit else 'Ingen matchande träff')
+        return ''
+    sim, page, txt = cand_pages[0]
+    st.update(status='ok', info='Bästa träff: %s' % txt[:60], url=page)
+    if now_left(t0) > 15:
+        try:
+            final, html_text = http_get(page)
+            ex = extract_page(html_text, final, strict=True)
+            conf = 0.5 + 0.4 * sim
+            merge_extract(agg, ex, kind, final, conf / 0.7 if conf > 0.7 else 1.0, ort)
+            om = re.search(r'/(\d{10})(?:/|$)', page)
+            if om and valid_orgnr(om.group(1)):
+                agg.add('orgnr', valid_orgnr(om.group(1)), valid_orgnr(om.group(1)), conf, kind, final)
+            if ex['website']:
+                agg.add('hemsida', domain_of(ex['website']), ex['website'], conf * 0.8, kind, final)
+            return ex['website']
+        except Blocked as e:
+            _down_until[kind] = time.time() + BLOCK_PAUSE
+            st.update(status='blockerad', info=str(e))
+        except Exception as e:
+            st.update(info=st.get('info', '') + ' (sidan kunde inte läsas: %s)' % str(e)[:60])
+    return ''
+
+
+def verify_site(name, ex, orgnr, ort):
+    """0..1: stämmer sidan överens med företaget?"""
+    toks = [t for t in norm_tokens(name) if len(t) >= 3 and t != 'brf']
+    hay = ((ex['title'] + ' ' + ex['h1'] + ' ' + ex['text'][:6000])).lower()
+    sc = 0.0
+    if toks:
+        sc += 0.6 * sum(1 for t in toks if t in hay) / len(toks)
+    if orgnr and orgnr.replace('-', '') in hay.replace('-', '').replace(' ', ''):
+        sc += 0.4
+    if ort and ort.lower() in hay:
+        sc += 0.15
+    return min(sc, 1.0)
+
+
+def enrich(req, sources=None, use_cache=True):
+    t0 = time.time()
+    name = clean_name(req.get('namn', ''))
+    if not name:
+        return {'ok': False, 'fel': 'namn saknas'}
+    ort = (req.get('ort') or req.get('kommun') or '').strip()
+    orgnr_in = valid_orgnr(req.get('orgnr', '')) or ''
+    sources = [s for s in (sources or ALL_SOURCES) if s in ALL_SOURCES]
+    key = hashlib.sha1(('|'.join([name.lower(), orgnr_in, ort.lower()] + sorted(sources))).encode('utf-8')).hexdigest()
+    cache = load_cache()
+    if use_cache and key in cache and time.time() - cache[key]['ts'] < CACHE_DAYS * 86400:
+        r = dict(cache[key]['res'])
+        r['cache'] = True
+        return r
+    agg = Agg()
+    stat = {s: {'id': s, 'namn': SOURCE_NAMES[s], 'status': 'av', 'info': 'Avstängd'} for s in ALL_SOURCES}
+    if orgnr_in:
+        agg.add('orgnr', orgnr_in, orgnr_in, 0.99, 'indata', '')
+    hits = []
+    q1 = '"%s" %s' % (name, ort) if ort else '"%s"' % name
+    for kind in ('ddg', 'bing'):
+        if kind in sources and now_left(t0) > 10:
+            stat[kind].update(status='ok', info='')
+            hits += [dict(h, via=kind) for h in run_search(kind, q1, stat[kind])]
+    website = ''
+    dir_sites = []
+    for kind in ('allabolag', 'merinfo'):
+        if kind in sources and now_left(t0) > 10:
+            stat[kind].update(status='ok', info='')
+            w = directory_lookup(kind, dict(req, namn=name, ort=ort, orgnr=orgnr_in), agg, stat[kind], t0)
+            if w:
+                dir_sites.append(w)
+    org_now = (agg.out('orgnr', 1) or [{'v': ''}])[0]['v']
+    # snippet-fynd (låg säkerhet)
+    for h in hits:
+        rel = max(name_sim(name, h['title']), name_sim(name, h['snippet']))
+        if rel >= 0.5 and h['snippet']:
+            for disp, dig, _ in find_phones(h['snippet']):
+                agg.add('telefon', dig, disp, 0.28 * rel, h['via'], h['url'])
+            for e in find_emails(h['snippet']):
+                agg.add('epost', e, e, 0.28 * rel, h['via'], h['url'])
+    # hemsida
+    cands = {}
+    for h in hits:
+        if is_directory(h['url']):
+            continue
+        root = '%s://%s' % (urllib.parse.urlsplit(h['url']).scheme, urllib.parse.urlsplit(h['url']).netloc)
+        sc = site_score(name, h['url'], h['title'], h['snippet'])
+        if root not in cands or sc > cands[root][0]:
+            cands[root] = (sc, h['url'], root)
+    for w in dir_sites:
+        root = '%s://%s' % (urllib.parse.urlsplit(w).scheme, urllib.parse.urlsplit(w).netloc)
+        sc = site_score(name, w, '', '') + 0.25
+        if root not in cands or sc > cands[root][0]:
+            cands[root] = (min(sc, 1.0), w, root)
+    ranked = sorted(cands.values(), reverse=True)
+    if 'sajt' in sources and ranked and ranked[0][0] >= 0.35:
+        sc, found_url, root = ranked[0]
+        stat['sajt'].update(status='ok', info='Provar %s (poäng %.2f)' % (domain_of(root), sc), url=root)
+        pages = [root + '/']
+        fetched = {}
+        i = 0
+        while i < len(pages) and i < 4 and now_left(t0) > 8:
+            url = pages[i]
+            i += 1
+            try:
+                if not robots_ok(url):
+                    stat['sajt']['info'] += ' (robots.txt nekade %s)' % url[-30:]
+                    continue
+                final, html_text = http_get(url)
+            except Blocked:
+                stat['sajt'].update(status='blockerad', info='Sajten blockerade oss')
+                break
+            except Exception as e:
+                if i == 1:
+                    stat['sajt'].update(status='fel', info='Kunde inte öppna %s: %s' % (domain_of(root), str(e)[:60]))
+                continue
+            ex = extract_page(html_text, final)
+            fetched[final] = ex
+            if i == 1:
+                v = verify_site(name, ex, org_now, ort)
+                if v < 0.3:
+                    stat['sajt'].update(status='ingen träff', info='%s verkar inte vara rätt företag (matchning %.2f)' % (domain_of(root), v))
+                    fetched = {}
+                    break
+                factor = 0.55 + 0.45 * v
+                pages += [p for p in contact_links(ex['links'], final) if p not in pages]
+                agg.add('hemsida', domain_of(root), root, min(0.92, 0.3 + 0.6 * max(sc, v)), 'sajt', root)
+            merge_extract(agg, ex, 'sajt', final, factor, ort)
+        if fetched:
+            stat['sajt'].update(status='ok', info='%d sida(or) lästa på %s' % (len(fetched), domain_of(root)))
+    elif 'sajt' in sources:
+        stat['sajt'].update(status='ingen träff', info='Hittade ingen trolig hemsida i sökresultaten')
+    res = {'ok': True, 'namn': name, 'tid': time.strftime('%Y-%m-%dT%H:%M:%S'), 'cache': False,
+           'kallor': [stat[s] for s in ALL_SOURCES],
+           'falt': {'orgnr': agg.out('orgnr', 3), 'adress': agg.out('adress', 3), 'telefon': agg.out('telefon', 4),
+                    'epost': agg.out('epost', 4), 'hemsida': agg.out('hemsida', 2), 'kontakter': agg.out('kontakter', 5)},
+           'sek': round(time.time() - t0, 1)}
+    # indata-orgnr är inget fynd
+    res['falt']['orgnr'] = [o for o in res['falt']['orgnr'] if o['kallor'] != ['indata']]
+    if res['ok'] and any(res['falt'].values()):
+        cache[key] = {'ts': time.time(), 'res': res}
+        save_cache()
+    return res
+
+
+# ------------------------------------------------------------------ cache
+def load_cache():
+    global _cache
+    with _lock:
+        if _cache is None:
+            try:
+                with open(CACHE_FILE, 'r', encoding='utf-8') as f:
+                    _cache = json.load(f)
+            except Exception:
+                _cache = {}
+        return _cache
+
+
+def save_cache():
+    with _lock:
+        try:
+            tmp = CACHE_FILE + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(_cache, f, ensure_ascii=False)
+            os.replace(tmp, CACHE_FILE)
+        except Exception:
+            pass
+
+
+# -------------------------------------------------------------- HTTP-server
+def origin_allowed(o):
+    if o is None or o == 'null':
+        return True
+    return bool(re.match(r'^https?://(localhost|127\.0\.0\.1)(:\d+)?$', o)) or o.startswith('file://')
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'KlimatfokusSkrapa/' + VERSION
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _cors(self):
+        o = self.headers.get('Origin')
+        self.send_header('Access-Control-Allow-Origin', o if o else '*')
+        self.send_header('Vary', 'Origin')
+        self.send_header('Access-Control-Allow-Headers', 'content-type')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Private-Network', 'true')
+
+    def _send(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode('utf-8')
+        self.send_response(code)
+        self._cors()
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        if not origin_allowed(self.headers.get('Origin')):
+            return self._send(403, {'ok': False, 'fel': 'origin nekad'})
+        self.send_response(204)
+        self._cors()
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def do_GET(self):
+        if not origin_allowed(self.headers.get('Origin')):
+            return self._send(403, {'ok': False, 'fel': 'origin nekad'})
+        if self.path.startswith('/ping'):
+            down = {k: int(v - time.time()) for k, v in _down_until.items() if v > time.time()}
+            return self._send(200, {'ok': True, 'version': VERSION, 'kallor': ALL_SOURCES, 'pausade': down, 'ssl_fallback': SSL_STATE['fallback'],
+                                    'cache': len(load_cache())})
+        self._send(404, {'ok': False})
+
+    def do_POST(self):
+        if not origin_allowed(self.headers.get('Origin')):
+            return self._send(403, {'ok': False, 'fel': 'origin nekad'})
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+            req = json.loads(self.rfile.read(n).decode('utf-8') or '{}')
+        except Exception:
+            return self._send(400, {'ok': False, 'fel': 'ogiltig JSON'})
+        if self.path.startswith('/enrich'):
+            with _work:
+                try:
+                    r = enrich(req, req.get('kallor'), use_cache=not req.get('ny'))
+                except Exception as e:
+                    r = {'ok': False, 'fel': 'internt fel: %s' % e}
+            return self._send(200, r)
+        if self.path.startswith('/rensa-pausade'):
+            _down_until.clear()
+            return self._send(200, {'ok': True})
+        self._send(404, {'ok': False})
+
+
+def serve(port):
+    srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    print('=' * 62)
+    print(' Klimatfokus Skrapa v%s' % VERSION)
+    print(' Körs på http://127.0.0.1:%d  – låt det här fönstret vara öppet.' % port)
+    print(' Gå tillbaka till appen och tryck "Testa anslutning".')
+    print(' Stäng av med Ctrl+C. Cache: %s' % CACHE_FILE)
+    print('=' * 62)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print('\nAvslutad.')
+
+
+def skapa_startfil(katalog=None):
+    """Skapar en fil man kan dubbelklicka på. Mac: starta_skrapan.command, Windows: starta_skrapan.bat."""
+    kat = katalog or os.path.dirname(os.path.abspath(__file__))
+    py = os.path.basename(os.path.abspath(__file__))
+    if sys.platform == 'win32':
+        fn = os.path.join(kat, 'starta_skrapan.bat')
+        with open(fn, 'w', encoding='utf-8', newline='') as f:
+            f.write('@echo off\r\nchcp 65001 >nul\r\ncd /d "%~dp0"\r\npy ' + py + ' || python ' + py + '\r\npause\r\n')
+    else:
+        fn = os.path.join(kat, 'starta_skrapan.command')
+        with open(fn, 'w', encoding='utf-8', newline='') as f:
+            f.write('#!/bin/bash\ncd "$(dirname "$0")"\necho "Startar Klimatfokus Skrapa ... (stäng fönstret för att avsluta)"\n'
+                    'if command -v python3 >/dev/null 2>&1; then\n  python3 "' + py + '"\nelse\n'
+                    '  echo "Python 3 saknas. Ladda ner det från python.org/downloads"\n  open https://www.python.org/downloads/\nfi\n'
+                    'echo\nread -p "Tryck Enter för att stänga"\n')
+        os.chmod(fn, 0o755)
+    print('Klart! Dubbelklicka på:', fn)
+    print('Tips: dra filen till Dock eller skrivbordet så har du den nära till hands.')
+
+
+def main():
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+    ap = argparse.ArgumentParser(description='Klimatfokus Skrapa')
+    ap.add_argument('--port', type=int, default=PORT)
+    ap.add_argument('--test', metavar='FÖRETAG', help='Slå upp ett företag och skriv ut resultatet')
+    ap.add_argument('--ort', default='')
+    ap.add_argument('--orgnr', default='')
+    ap.add_argument('--kallor', default=','.join(ALL_SOURCES), help='ddg,bing,allabolag,merinfo,sajt')
+    ap.add_argument('--ny', action='store_true', help='ignorera cache')
+    ap.add_argument('--sakert', action='store_true', help='kräv giltiga certifikat (ingen reservlösning)')
+    ap.add_argument('--startfil', action='store_true', help='skapa en dubbelklicksfil för att starta skrapan (Mac/Linux/Windows)')
+    a = ap.parse_args()
+    SSL_STATE['strict'] = a.sakert
+    if a.startfil:
+        skapa_startfil()
+        return
+    if a.test:
+        r = enrich({'namn': a.test, 'ort': a.ort, 'orgnr': a.orgnr}, a.kallor.split(','), use_cache=not a.ny)
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+        print('\nKÄLLSTATUS:')
+        for k in r.get('kallor', []):
+            print(' - %-16s %-12s %s' % (k['namn'], k['status'], k.get('info', '')))
+        return
+    serve(a.port)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,11 @@
+KLIMATFOKUS – installerbar app
+
+1. Lägg hela mappen på en webbadress (https). Enklast: gratis konto på netlify.com ->
+   Add new site -> Deploy manually -> dra in mappen.
+2. Öppna adressen på iPhone/iPad i Safari och välj Dela -> Lägg till på hemskärmen.
+   På Mac: Safari -> Arkiv -> Lägg till i Dock (macOS Sonoma eller nyare), eller Chrome -> Installera.
+3. Ta backup i din gamla app först och återställ den i den nya
+   (Inställningar -> Återställ från backup).
+4. Gå till Inställningar -> Google Drive och följ stegen för att synka.
+
+Datan ligger på din enhet och i din egen Google Drive. Inget skickas till någon annan.
