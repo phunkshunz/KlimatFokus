@@ -8,4 +8,8 @@ KLIMATFOKUS – installerbar app
    (Inställningar -> Återställ från backup).
 4. Gå till Inställningar -> Google Drive och följ stegen för att synka.
 
+VIKTIGT vid uppdatering: uppdatera ALLA dina enheter till samma version (stäng och öppna appen igen
+   när den säger att en ny version finns). En äldre version känner inte till bokföringsposterna
+   (utgifter, kvitton, verifikat) och kan skriva över dem i Drive.
+
 Datan ligger på din enhet och i din egen Google Drive. Inget skickas till någon annan.
