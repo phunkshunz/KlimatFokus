@@ -224,12 +224,12 @@ const GAS={'R32':675,'R410A':2088,'R404A':3922,'R134a':1430,'R407C':1774,'R448A'
 const HFO=['R1234yf','R1234ze(E)'];
 const ATGARDER=['Årlig läckagekontroll (F-gas)','Felsökning kylanläggning / värmepump','Vakuumsugning & fyllning','Tätning av köldmedieläckage','Byte av kompressor','Byte torkfilter / synglas','Rengöring kondensor / förångare','Injustering expansionsventil','Avtalsenlig service','Demontering & skrotning (miljöhantering)'];
 const AVTAL=[];
-const DEF_AVTAL=[{id:'a0',namn:'Inget avtal',pris:0,per:'år',text:''},{id:'a1',namn:'Standardavtal',pris:2500,per:'år',text:'Årlig läckagekontroll enligt F-gasförordningen, journalföring och påminnelse inför nästa kontroll.'},{id:'a2',namn:'Fullserviceavtal',pris:5500,per:'år',text:'Allt i Standardavtal samt prioriterad service och förebyggande underhåll.'},{id:'a3',namn:'Trygghet PLUS',pris:7900,per:'år',text:'Allt i Fullserviceavtal samt prioriterad akututryckning.'}];
+const DEF_AVTAL=[{id:'a0',namn:'Inget avtal',pris:0,per:'år',text:''},{id:'a1',namn:'Standardavtal',pris:3500,per:'år',perAgg:1500,inklForsta:true,text:'Årlig läckagekontroll enligt F-gasförordningen, journalföring och påminnelse inför nästa kontroll. Priset gäller första aggregatet.'},{id:'a2',namn:'Fullserviceavtal',pris:5500,per:'år',text:'Allt i Standardavtal samt prioriterad service och förebyggande underhåll.'},{id:'a3',namn:'Trygghet PLUS',pris:7900,per:'år',text:'Allt i Fullserviceavtal samt prioriterad akututryckning.'}];
 const PRIO=['','KRITISK','HÖG','SÄKRAD'];
 const DEF_SET={foretag:'Klimatfokus Stockholm AB',orgnr:'',adress:'',postnr:'',ort:'',sate:'Stockholm',tel:'',epost:'',webb:'',bankgiro:'',plusgiro:'',iban:'',bic:'',fskatt:true,villkor:30,
  ranta:'Vid försenad betalning utgår dröjsmålsränta enligt räntelagen (referensränta + 8 procentenheter).',referens:'',
  certForetag:'',certPerson:'',tekniker:'',certKat:'Kategori I',
- timpris:1250,bil:595,fgasAdmin:1250,jourTim:1500,jourMin:2,raddning1:5000,raddning2:2000,avtal:DEF_AVTAL.map(a=>({...a})),paslag:30,gaspris:0,
+ timpris:1050,bil:895,fgasAdmin:1250,jourTim:1850,lk1:2500,lk2:1500,gasFaktor:2,gasMiljo:30,gasInk:{R410A:292},prisVer:2,jourMin:2,raddning1:5000,raddning2:2000,avtal:DEF_AVTAL.map(a=>({...a})),paslag:30,gaspris:0,
  sniffUtgar:'',certUtgar:'',encOn:false,agFull:31.42,agSenior:10.21,agUng:20.81,agUngTak:25000,agUngFran:'2026-04-01',agUngTill:'2027-09-30',semPct:12,kLon:'7210',kLonFl:'7220',kAg:'7510',kSkatt:'2710',kAgSkuld:'2731',smsOn:false,smsFaktura:'Hej {namn}! Påminnelse från {foretag}: faktura {nummer} på {belopp} förföll {forfaller}. Betala till bankgiro {bg}, ange {ocr}. Har du redan betalat kan du bortse från detta.',smsJobb:'Hej {namn}! {foretag} kommer {datum} kl {tid}. Hör av dig om tiden inte passar. /{tekniker}',smsKontroll:'Hej {namn}! Er anläggning ({aggregat}) ska enligt F-gasreglerna ha läckagekontroll senast {datum}. Vill ni att {foretag} bokar in det? Svara här eller ring {tel}.',momsPeriod:'kvartal',kUtgMoms:'2640',kLev:'2440',kPriv:'2893',kKassa:'1910',lasDatum:'',refRanta:'',paminnAvgift:60,rotBegaranNr:1,sniffId:'',vagUtgar:'',vagId:'',tonlage:'rak',gemini:'',brave:'',bvId:'',bvSecret:'',kallor:['ddg','bing','osm','gemini','brave','sajt','bolagsverket'],kKund:'1510',kRot:'1513',kBank:'1930',kMoms:'2610',kTj:'3041',kVara:'3001',kAvr:'3740',gClientId:'',vdNamn:'',driftNamn:'',beloppsGrans:10000,motesDag:15,certForetagUtgar:'',kUtm:'2750',avfMott:'',avfMottOrg:'',avfMottAdr:'',avfRegDatum:'',avfAnmDatum:'',swish:'',progFskatt:0,progFasta:0,progBuffert:20000,bilReg:'',bilTyp:'egen',kjHem:''};
 
 /* ===== Lagring ===== */
@@ -314,7 +314,7 @@ const badge=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`;
 const TABS=[['idag','Idag','🏠'],['kunder','Kunder','👥'],['fakturor','Fakturor','🧾'],['jobb','Jobb','📅'],['gastuber','Gas & lager','🧪'],['ekonomi','Ekonomi','📒'],['personal','Personal','👥'],['installningar','Inställn.','⚙️']];
 const TITLES={idag:'Idag',kunder:'Kunder & aggregat',fakturor:'Fakturor',jobb:'Jobb & planering',gastuber:'Gas, material & avfall',ekonomi:'Ekonomi',personal:'Personal, lön & bolaget',installningar:'Inställningar'};
 
-function render(){
+function render(){try{if(typeof prisMigrate==='function')prisMigrate()}catch(e){}
  syncAvtal();
  $('#nav').innerHTML=navHtml();
  $('#ttl').textContent=TITLES[S.ui.tab];
@@ -450,7 +450,7 @@ function vSet(){const s=S.settings,A={a:'data-s'},ok=toolsOK();
  <div id="orgwarn">${orgWarn()}</div></div>
  <div class="card"><h3>Betalning & villkor</h3><div class="grid g3">${inp('Bankgiro','bankgiro',s.bankgiro,A)}${inp('Plusgiro','plusgiro',s.plusgiro,A)+inp('Swish (företagsnummer, 123 …)','swish',s.swish||'',A)}${inp('IBAN','iban',s.iban,A)}${inp('BIC','bic',s.bic,A)}${inp('Betalningsvillkor (dagar)','villkor',s.villkor,{...A,t:'number',n:1})}${inp('Dröjsmålsränta (text på faktura)','ranta',s.ranta,{...A,w:'f3'})}</div></div>
  <div class="card"><h3>Certifiering F-gas (INCERT)</h3><div class="grid g3">${inp('Företagscertifikat nr','certForetag',s.certForetag,A)}${inp('Personcertifikat nr','certPerson',s.certPerson,A)}${inp('Ansvarig tekniker','tekniker',s.tekniker,A)}${sel('Kategori','certKat',s.certKat,['Kategori I','Kategori II','Kategori III','Kategori IV'],A)}</div></div>
- <div class="card"><h3>Priser (föreslås när du skapar fakturarader)</h3><div class="grid g4">${[['timpris','Timpris ex moms'],['bil','Servicebil/inställelse'],['fgasAdmin','F-gasadministration'],['jourTim','Jour per timme'],['jourMin','Jour minst (timmar)'],['raddning1','Räddningsbesök – första aggregat (inkl. besök)'],['raddning2','Räddningsbesök – per extra aggregat'],['paslag','Påslag reservdelar (%)'],['gaspris','Köldmedium kr/kg ex moms']].map(([k,l])=>inp(l,k,s[k],{...A,t:'number',n:1})).join('')}</div><div class="xs mut" style="margin-top:8px">Alla priser ex moms. Moms 25 % läggs på automatiskt.</div></div>
+ <div class="card"><h3>Priser (föreslås när du skapar fakturarader)</h3><div class="grid g4">${[['timpris','Timpris ex moms'],['bil','Servicebil/inställelse'],['fgasAdmin','F-gasadministration'],['jourTim','Jour per timme'],['jourMin','Jour minst (timmar)'],['raddning1','Räddningsbesök – första aggregat (inkl. besök)'],['raddning2','Räddningsbesök – per extra aggregat'],['paslag','Påslag reservdelar (%)'],['lk1','Läckagekontroll – första aggregatet'],['lk2','Läckagekontroll – per extra aggregat'],['gaspris','Köldmedium kr/kg (om inköpspris saknas)']].map(([k,l])=>inp(l,k,s[k],{...A,t:'number',n:1})).join('')}</div>${gasPrisCard(s)}<div class="xs mut" style="margin-top:8px">Alla priser ex moms. Moms 25 % läggs på automatiskt.</div></div>
  ${avtalCard()}
  <div class="card"><h3>Mätutrustning ${ok==='ok'?badge('OK','ok'):ok==='utgangen'?badge('UTGÅNGEN','bad'):badge('Datum saknas','warn')}</h3><div class="grid g4">${inp('Läcksökare – giltig till','sniffUtgar',s.sniffUtgar,{...A,t:'date'})}${inp('Läcksökare – id/serienr','sniffId',s.sniffId,A)}${inp('Våg – giltig till','vagUtgar',s.vagUtgar,{...A,t:'date'})}${inp('Våg – id/serienr','vagId',s.vagId,A)}</div></div>
  <div class="card"><h3>Arbetsledare på startsidan</h3>${sel('Tonläge','tonlage',s.tonlage,[['lugn','Lugn och stöttande'],['rak','Rak och tydlig'],['hard','Hård och kort']],A)}</div>
@@ -532,7 +532,7 @@ const ACT={
  newInv(d){openInvoice(d.c)},
  addMat(){const dr=M.draft;if(!(dr.inkop>0))return toast('Ange inköpspris först','bad');const pct=dr.paslagPct!=null&&dr.paslagPct!==''?+dr.paslagPct:+S.settings.paslag||0;dr.rows.push({t:String(dr.matNamn||'').trim()||'Reservdel/material',q:1,u:'st',p:r2(dr.inkop*(1+pct/100)),arb:false});dr.inkop=0;dr.matNamn='';renderModal()},
  addGasRow(){const dr=M.draft,t=S.gastuber.find(x=>x.id===dr.gas.tubId);if(!t||!(dr.gas.kg>0))return toast('Välj tub och ange åtgång i kg','bad');
-  dr.rows.push({t:`Köldmedium ${t.gas} (${dr.gas.ursprung.toLowerCase()})`,q:+dr.gas.kg,u:'kg',p:S.settings.gaspris,arb:false});renderModal();if(!S.settings.gaspris)toast('Pris per kg är 0 – ändra à-priset på raden eller i Inställningar','')},
+  dr.rows.push({t:`Köldmedium ${t.gas} (${dr.gas.ursprung.toLowerCase()})`,q:+dr.gas.kg,u:'kg',p:gasPris(t.gas),arb:false});renderModal();if(!gasPris(t.gas))toast('Pris per kg är 0 – ändra à-priset på raden eller i Inställningar','')},
  mkInv(){const d=M.draft,is=invoiceIssues(d);if(is.length)return toast('Det saknas uppgifter','bad');
   const c=custById(d.kundId),s=S.settings,t=calc(d),y=+d.datum.slice(0,4),n=(S.meta.seq[y]||0)+1,nummer=`${y}-${String(n).padStart(4,'0')}`;let gas=null;
   if(d.gas.tubId&&+d.gas.kg>0){const tub=S.gastuber.find(x=>x.id===d.gas.tubId);tub.kvar=r2(tub.kvar-d.gas.kg);const ag=(c.aggregat||[]).find(a=>a.id===d.gas.agId);
@@ -1031,7 +1031,7 @@ function openInvoice(kid,pre={}){const s=S.settings;
   <div class="grid g2" style="align-items:end"><label class="fl"><span>Lägg till fakturarad</span><select data-pick="row"><option value="">＋ Välj rad …</option>
    ${kav?`<optgroup label="Kundens avtal"><option value="kav">★ ${esc(kav.namn)} – ${num(avtalSum(kav,c))} kr ${perTxt(kav.per)}</option></optgroup>`:''}
    <optgroup label="Arbete & resa"><option value="arbete">Arbete kyltekniker – ${num(s.timpris)} kr/h</option><option value="bil">Servicebil / inställelse – ${num(s.bil)} kr</option><option value="jour">Akut jour – ${num(s.jourTim)} kr/h</option></optgroup>
-   ${artOptHtml()}<optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
+   ${artOptHtml()}<optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="lk">Läckagekontroll – ${num(s.lk1||2500)} kr + ${num(s.lk2||1500)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
    <optgroup label="Serviceavtal">${s.avtal.map((a,i)=>a.pris>0?`<option value="av:${i}">${esc(a.namn)} – ${num(avtalSum(a,c))} kr ${perTxt(a.per)}</option>`:'').join('')}</optgroup>
    <optgroup label="Övrigt"><option value="fri">Fri rad (skriv själv)</option></optgroup></select></label>
   <div class="xs mut">Räddningsbesök prissätts automatiskt efter antal aggregat som är inlagda hos kunden.</div></div>
@@ -1102,6 +1102,7 @@ Object.assign(ACT,{});
 const PICK={
  atg(v){if(v&&!M.draft.atg.includes(v))M.draft.atg.push(v);renderModal()},
  row(v){if(!v)return;const d=M.draft,s=S.settings;
+  if(v==='lk'){const c=custById(d.kundId),n=Math.max(1,((c&&c.aggregat)||[]).length);d.rows.push({t:'Läckagekontroll enligt F-gasförordningen inkl. protokoll – första aggregatet',q:1,u:'st',p:+s.lk1||2500,arb:true});if(n>1)d.rows.push({t:'Läckagekontroll – extra aggregat på samma adress',q:n-1,u:'st',p:+s.lk2||1500,arb:true});renderModal();return}
   if(v==='raddning'){if(!d.rows.some(r=>r.auto==='rad1'))d.rows.push({t:'Akut räddningsbesök & inventering (F-gas) – första aggregatet',q:1,u:'st',p:s.raddning1,arb:false,auto:'rad1'})}
   else if(v==='kav'){const c=custById(d.kundId),a=s.avtal.find(x=>x.namn===c.avtal);if(a)d.rows.push(...avtalRows(a,c))}
   else if(v.startsWith('av:')){const a=s.avtal[+v.slice(3)];d.rows.push(...avtalRows(a,custById(d.kundId)))}
@@ -1463,7 +1464,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='6.7';
+const APPV='6.8';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -2605,7 +2606,7 @@ function offPickerHtml(d,c){const s=S.settings,kav=c&&s.avtal.find(a=>a.namn===c
  return`<label class="fl"><span>Lägg till rad i offerten</span><select data-pick="row"><option value="">＋ Välj rad …</option>
    ${kav?`<optgroup label="Kundens avtal"><option value="kav">★ ${esc(kav.namn)} – ${num(avtalSum(kav,c))} kr ${perTxt(kav.per)}</option></optgroup>`:''}
    <optgroup label="Serviceavtal">${s.avtal.map((a,i)=>a.pris>0?`<option value="av:${i}">${esc(a.namn)} – ${num(avtalSum(a,c))} kr ${perTxt(a.per)}</option>`:'').join('')}</optgroup>
-   ${artOptHtml()}<optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
+   ${artOptHtml()}<optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="lk">Läckagekontroll – ${num(s.lk1||2500)} kr + ${num(s.lk2||1500)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
    <optgroup label="Arbete & resa"><option value="arbete">Arbete kyltekniker – ${num(s.timpris)} kr/h</option><option value="bil">Servicebil / inställelse – ${num(s.bil)} kr</option><option value="jour">Akut jour – ${num(s.jourTim)} kr/h</option></optgroup>
    <optgroup label="Övrigt"><option value="fri">Fri rad (skriv själv)</option></optgroup></select></label>`}
 function openOffert(cid,oid){const c=custById(cid);if(!c)return;const s=S.settings,ex=oid&&(c.offerter||[]).find(o=>o.id===oid);
@@ -4523,6 +4524,19 @@ function pkgOpen(){const ys=sieYears();
 Object.assign(ACT,{pkgOpen(){pkgOpen()},
  async revDl(){const ar=M.draft.ar;toast('Skapar paket…');try{const r=await revBuild(ar);dlFile(`underlag-redovisning-${ar}-${today()}.zip`,r.blob,'application/zip');toast(`Paket med ${r.n} filer nedladdat`,'ok')}catch(e){toast('Kunde inte skapa paketet: '+(e.message||e),'bad')}}});
 
+
+/* ===== AG. Köldmediepris per gas: inköpspris × faktor + miljöavgift (återtagningsavgift) ===== */
+const GAS_LIST=['R32','R410A','R134a','R407C','R404A','R507A','R448A','R449A','R452A','R454B','R513A','R1234yf','R290','R744'];
+function gasPris(g){const s=S.settings,ink=+((s.gasInk||{})[g])||0;if(ink>0)return Math.round(ink*(+s.gasFaktor||2)+(+s.gasMiljo||0));return +s.gaspris||0}
+function gasPrisCard(s){const ink=s.gasInk||{};
+ return`<div style="margin-top:12px"><div class="b">Köldmedium – pris per gas</div><div class="xs mut" style="margin-bottom:6px">Skriv ditt inköpspris per kg (ex moms). Kundpriset blir inköpspris × ${esc(String(s.gasFaktor||2))} + ${esc(String(s.gasMiljo||0))} kr/kg i miljöavgift och används automatiskt på fakturan.</div>
+ <div class="grid g3">${inp('Faktor','gasFaktor',s.gasFaktor||2,{a:'data-s',t:'number',n:1})}${inp('Miljö-/återtagningsavgift kr/kg','gasMiljo',s.gasMiljo||0,{a:'data-s',t:'number',n:1})}</div>
+ <table class="rws" style="font-size:13px;margin-top:6px"><tr><th>Köldmedium</th><th class="right">Inköp kr/kg</th><th class="right">Kundpris kr/kg</th></tr>${GAS_LIST.map(g=>`<tr><td>${esc(g)}${(GAS[g]||0)>=2500?' <span class="xs" style="color:var(--warn)">GWP ≥ 2500</span>':''}</td><td class="right"><input data-gasink="${esc(g)}" inputmode="decimal" value="${esc(ink[g]||'')}" style="width:90px;text-align:right"></td><td class="right">${ink[g]?num(gasPris(g))+' kr':'–'}</td></tr>`).join('')}</table></div>`}
+document.addEventListener('change',e=>{const g=e.target&&e.target.dataset&&e.target.dataset.gasink;if(!g)return;const v=+String(e.target.value).replace(',','.')||0;S.settings.gasInk=S.settings.gasInk||{};if(v>0)S.settings.gasInk[g]=v;else delete S.settings.gasInk[g];save();render()});
+/* Engångsuppdatering av priser (godkänd 2026-11-28) för befintliga inställningar */
+function prisMigrate(){try{const s=S.settings;if(!s||+s.prisVer>=2)return;Object.assign(s,{timpris:1050,bil:895,jourTim:1850,lk1:2500,lk2:1500,gasFaktor:s.gasFaktor||2,gasMiljo:s.gasMiljo||30,gasInk:Object.assign({R410A:292},s.gasInk||{}),prisVer:2});
+ (s.avtal||[]).forEach(a=>{if(a.namn==='Standardavtal'){a.pris=3500;a.perAgg=1500;a.inklForsta=true}if(a.namn==='Fullserviceavtal')a.pris=5500;if(a.namn==='Trygghet PLUS')a.pris=7900});
+ auditAdd('Inställningar','Priser uppdaterade: timpris 1 050, servicebil 895, jour 1 850, läckagekontroll 2 500/1 500, Standardavtal 3 500 (+1 500/extra aggregat)');save()}catch(e){}}
 /* ===== AF. Räkenskapsår och ingående balanser (manuellt eller från SIE-fil från det gamla bokföringsprogrammet) ===== */
 const IB_STD=[['1930','Företagskonto / bank','T'],['1510','Kundfordringar','T'],['1630','Skattekonto','T'],['1910','Kassa','T'],
  ['2081','Aktiekapital','S'],['2091','Balanserad vinst eller förlust','S'],['2099','Årets resultat','S'],['2440','Leverantörsskulder','S'],['2510','Skatteskulder','S'],['2650','Redovisningskonto för moms','S'],['2710','Personalskatt','S'],['2731','Avräkning lagstadgade sociala avgifter','S'],['2893','Skuld till aktieägare / närstående','S']];
@@ -5067,7 +5081,7 @@ Object.assign(ACT,{
 /* ===== an_steg4: avtalspris efter aggregat, påslagsval, miljökontor per kommun, årsfakturering av serviceavtal ===== */
 const paslagOpts=()=>[...new Set([0,20,30,35,40,50,+S.settings.paslag||0])].sort((a,b)=>a-b).map(x=>[x,x+' %']);
 function avtalRows(a,c){const n=((c&&c.aggregat)||[]).length,rows=[{t:`Serviceavtal ${a.namn} (${perTxt(a.per)})`,q:1,u:'st',p:+a.pris||0,arb:false}];
- if(+a.perAgg>0&&n>0)rows.push({t:`Serviceavtal ${a.namn}: tillägg per aggregat (${n} st)`,q:n,u:'st',p:+a.perAgg,arb:false});
+ const nx=a.inklForsta?Math.max(0,n-1):n;if(+a.perAgg>0&&nx>0)rows.push({t:`Serviceavtal ${a.namn}: ${a.inklForsta?'extra aggregat':'tillägg per aggregat'} (${nx} st)`,q:nx,u:'st',p:+a.perAgg,arb:false});
  if(+a.perRapport>0&&n>0)rows.push({t:`Serviceavtal ${a.namn}: myndighetsrapportering per aggregat (${n} st)`,q:n,u:'st',p:+a.perRapport,arb:false});
  return rows}
 const avtalSum=(a,c)=>avtalRows(a,c).reduce((s,r)=>s+r.q*r.p,0);
