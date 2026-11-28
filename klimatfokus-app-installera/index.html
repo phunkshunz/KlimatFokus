@@ -3499,7 +3499,7 @@ function lnBolag(){const s=S.settings,A={a:'data-s'},t=today(),ym=t.slice(0,7),d
  ${gk.length?`<table class="rws" style="width:100%;margin-top:8px"><tr><th>Datum</th><th>Beslut</th><th class="right">Belopp</th><th>Status</th><th></th></tr>${gk.slice(0,60).map(g=>`<tr><td>${esc(g.datum)}</td><td>${esc(g.kat)}${g.vad?' – '+esc(g.vad):''}</td><td class="right">${+g.belopp?num(g.belopp):''}</td><td>${badge(g.status,g.status==='Godkänt'?'ok':g.status==='Nej'?'bad':'warn')}</td><td><button class="btn sm" data-act="gkEdit" data-id="${g.id}">Öppna</button></td></tr>`).join('')}</table>`:'<div class="sm mut" style="margin-top:8px">Inga beslut registrerade.</div>'}</div>`}
 /* --- Möte --- */
 function motAuto(){const t=today(),pm=addMonths(t.slice(0,7)+'-01',-1).slice(0,7),out={};
- try{const inv=S.fakturor.filter(f=>f.typ!=='kredit'&&String(f.datum||'').slice(0,7)===pm);out.ekonomi=`${inv.length} faktura${inv.length===1?'':'or'} skapade i ${pm}. Gå igenom resultatet under Ekonomi.`}catch(e){}
+ try{const inv=S.fakturor.filter(f=>f.typ!=='kredit'&&String(f.datum||'').slice(0,7)===pm);out.ekonomi=`${inv.length} ${inv.length===1?'faktura':'fakturor'} skapade i ${pm}. Gå igenom resultatet under Ekonomi.`}catch(e){}
  out.skatt='Kontrollera saldot på skattekontot (skatteverket.se). Moms och arbetsgivardeklaration inlämnade och betalda?';
  try{const op=S.fakturor.filter(f=>f.typ!=='kredit'&&outstanding(f)>0),fo=op.filter(f=>fStatus(f)==='Förfallen');out.fakturor=`${op.length} obetalda (${kr(op.reduce((a,f)=>a+outstanding(f),0))}), varav ${fo.length} förfallna.`}catch(e){}
  try{const lim=addDays(t,30),j=S.jobb.filter(x=>x.status!=='Klar'&&x.datum&&x.datum>=t&&x.datum<=lim);out.jobb=`${j.length} inplanerade jobb de närmaste 30 dagarna.`}catch(e){}
