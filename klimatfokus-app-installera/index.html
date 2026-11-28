@@ -234,12 +234,12 @@ const DEF_SET={foretag:'Klimatfokus Stockholm AB',orgnr:'',adress:'',postnr:'',o
 
 /* ===== Lagring ===== */
 const KEY='kf_v2';
-const blank=()=>({v:2,settings:{...DEF_SET},customers:[],gastuber:[],gasLogg:[],kontrollLogg:[],fakturor:[],jobb:[],utgifter:[],verifikat:[],anstallda:[],lonespec:[],moten:[],godkannanden:[],avfall:[],plPlatser:[],plLogg:[],forslag:{},berikat:{},meta:{seq:{},lastBackup:null,created:today()},ui:{tab:'idag',q:'',open:null,lim:50,filter:'alla',ff:'alla'}});
+const blank=()=>({v:2,settings:{...DEF_SET},customers:[],gastuber:[],gasLogg:[],kontrollLogg:[],fakturor:[],jobb:[],utgifter:[],verifikat:[],anstallda:[],lonespec:[],moten:[],godkannanden:[],avfall:[],plPlatser:[],plLogg:[],artiklar:[],lagerLogg:[],forslag:{},berikat:{},meta:{seq:{},lastBackup:null,created:today()},ui:{tab:'idag',q:'',open:null,lim:50,filter:'alla',ff:'alla'}});
 function load(){try{const j=KFS.data;if(j&&j.v===2){const b=blank();return{...b,...j,settings:{...b.settings,...j.settings},meta:{...b.meta,...j.meta},ui:b.ui}}}catch(e){}return blank()}
 let S=load();
 function syncAvtal(){const l=(S.settings.avtal&&S.settings.avtal.length?S.settings.avtal:DEF_AVTAL);AVTAL.length=0;l.forEach(a=>AVTAL.push(a.namn))}
 function migrate(){const m=S.meta;
- ['customers','fakturor','jobb','gastuber','gasLogg','kontrollLogg','utgifter','verifikat','anstallda','lonespec','moten','godkannanden','avfall','plPlatser','plLogg'].forEach(k=>{if(!Array.isArray(S[k]))S[k]=[]});
+ ['customers','fakturor','jobb','gastuber','gasLogg','kontrollLogg','utgifter','verifikat','anstallda','lonespec','moten','godkannanden','avfall','plPlatser','plLogg','artiklar','lagerLogg'].forEach(k=>{if(!Array.isArray(S[k]))S[k]=[]});
  S.customers.forEach(c=>{if(!Array.isArray(c.aggregat))c.aggregat=[]});
  if(!m.mig3){S.settings.raddning1=5000;S.settings.raddning2=2000;m.mig3=1}
  syncAvtal();const names=new Set(AVTAL);
@@ -311,8 +311,8 @@ function setPath(o,p,v){const k=p.split('.');let t=o;for(let i=0;i<k.length-1;i+
 const badge=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`;
 
 /* ===== Vyer ===== */
-const TABS=[['idag','Idag','🏠'],['kunder','Kunder','👥'],['fakturor','Fakturor','🧾'],['jobb','Jobb','📅'],['gastuber','Gastuber','🧪'],['ekonomi','Ekonomi','📒'],['personal','Personal','👥'],['installningar','Inställn.','⚙️']];
-const TITLES={idag:'Idag',kunder:'Kunder & aggregat',fakturor:'Fakturor',jobb:'Jobb & planering',gastuber:'Gastuber & massbalans',ekonomi:'Ekonomi',personal:'Personal, lön & bolaget',installningar:'Inställningar'};
+const TABS=[['idag','Idag','🏠'],['kunder','Kunder','👥'],['fakturor','Fakturor','🧾'],['jobb','Jobb','📅'],['gastuber','Gas & lager','🧪'],['ekonomi','Ekonomi','📒'],['personal','Personal','👥'],['installningar','Inställn.','⚙️']];
+const TITLES={idag:'Idag',kunder:'Kunder & aggregat',fakturor:'Fakturor',jobb:'Jobb & planering',gastuber:'Gas, material & avfall',ekonomi:'Ekonomi',personal:'Personal, lön & bolaget',installningar:'Inställningar'};
 
 function render(){
  syncAvtal();
@@ -322,7 +322,7 @@ function render(){
  $('#sidefoot').innerHTML=`Data sparas lokalt i den här webbläsaren.<br>${lb===null?'<b style="color:var(--bad)">Ingen backup tagen ännu</b>':lb>7?`<b style="color:var(--warn)">Senaste backup: ${lb} dagar sedan</b>`:`Senaste backup: ${lb===0?'idag':lb+' d sedan'}`}`;
  $('#topact').innerHTML=`<button class="btn sm pri" id="enrchip" data-act="enrichOpen" style="${ENR.running?'':'display:none'}">🔎 Söker ${Math.min(ENR.i+1,ENR.queue.length)}/${ENR.queue.length}</button><button class="btn sm" data-act="impOpen">📥<span class="tl"> Från fil</span></button><button class="btn sm" data-act="backup">💾<span class="tl"> Backup</span></button><button class="btn sm pri" data-act="newInv">+ Faktura</button>`;
  const v=$('#view');const st=v.scrollTop;
- v.innerHTML=({idag:vIdag,kunder:vKunder,fakturor:vFakturor,jobb:()=>injectTop(vJobb(),plCard()),gastuber:()=>injectTop(vTubes(),avfCard()),ekonomi:vEkonomi,personal:vPersonal,installningar:vSet})[S.ui.tab]();
+ v.innerHTML=({idag:vIdag,kunder:vKunder,fakturor:vFakturor,jobb:()=>injectTop(vJobb(),plCard()),gastuber:()=>injectTop(vTubes(),avfCard()+matCard()),ekonomi:vEkonomi,personal:vPersonal,installningar:vSet})[S.ui.tab]();
  try{setGroup()}catch(e){}try{startHook()}catch(e){}
  v.scrollTop=st}
 
@@ -343,7 +343,7 @@ function vIdag(){
  const rotT=S.fakturor.filter(f=>f.typ!=='kredit'&&!f.kreditTot&&f.rot&&f.betald&&f.rotStatus!=='Utbetald'&&f.rotStatus!=='Begärd');
  if(rotT.length)steps.push({c:'warn',t:`${rotT.length} ROT-begäran att skicka till Skatteverket`,d:`Kunden har betalat sin del. Begäran ska vara inne senast 31 januari året efter betalningsåret.`,b:['Skapa ROT-fil','rotOpen','']});
  const lb=S.meta.lastBackup?daysBetween(S.meta.lastBackup,t):null;
- enrBanner(steps);fgasBanner(steps);dunBanner(steps);bokBanner(steps);safeBanner(steps);calBanner(steps);ldBanner(steps);sakBanner(steps);rojBanner(steps);avtalBanner(steps);tomBanner(steps);followBanner(steps);testBanner(steps);try{bolagBanner(steps)}catch(e){}try{avfBanner(steps)}catch(e){}try{plBanner(steps)}catch(e){}try{urBanner(steps)}catch(e){}kreditBanner(steps);syncBanner(steps);
+ enrBanner(steps);fgasBanner(steps);dunBanner(steps);bokBanner(steps);safeBanner(steps);calBanner(steps);ldBanner(steps);sakBanner(steps);rojBanner(steps);avtalBanner(steps);tomBanner(steps);followBanner(steps);testBanner(steps);try{bolagBanner(steps)}catch(e){}try{avfBanner(steps)}catch(e){}try{plBanner(steps)}catch(e){}try{urBanner(steps)}catch(e){}try{tubBanner(steps)}catch(e){}try{const lo=artLow();if(lo.length)steps.push({c:'info',t:`Material att beställa (${lo.length})`,d:lo.slice(0,5).map(a=>esc(a.namn)).join(', '),b:['Öppna','tab','gastuber']})}catch(e){}kreditBanner(steps);syncBanner(steps);
  const mo=new Date().getMonth();
  const stora=S.customers.flatMap(c=>anlaggningar(c).filter(a=>a.t>=14&&!a.gransfall).map(a=>({c,a}))),gransF=S.customers.flatMap(c=>anlaggningar(c).filter(a=>a.gransfall).map(a=>({c,a})));
  if(mo<=2&&stora.length)steps.push({c:'info',t:`Årsrapport F-gas senast 31 mars (${stora.length} anläggning${stora.length>1?'ar':''} ≥ 14 ton CO₂e)`,d:stora.slice(0,6).map(x=>`${esc(x.c.namn)} – ${esc(x.a.namn)} (${num(x.a.t)} t)`).join('<br>')});
@@ -429,13 +429,13 @@ function vJobbList(){
   ${x.status!=='Klar'?`<button class="btn sm ok" data-act="jobDone" data-id="${x.id}">Klar</button>`:badge('Klar','ok')}<button class="btn sm" data-act="jobInv" data-id="${x.id}">Faktura</button><button class="btn sm bad" data-act="jobDel" data-id="${x.id}">✕</button></div>`).join('')}</div>`).join(''):'<div class="card mut">Inga jobb planerade. Tips: på startsidan kan du planera förfallna läckagekontroller med ett klick.</div>'}</div>`}
 
 function vTubes(){
- return`<div class="wrap"><div class="card"><div class="row" style="flex-wrap:wrap"><div class="sp"><b>F-gasrapporter och miljökontor</b><div class="xs mut">Årsrapport per kund, status inlämnad och miljökontorets e-post per kommun.</div></div><button class="btn pri" data-act="fgasOv">Öppna F-gasrapporter</button></div></div><div class="card"><h3>Ny tub</h3><div class="grid g4" id="tubform">
+ return`<div class="wrap"><div class="card"><div class="row" style="flex-wrap:wrap"><div class="sp"><b>F-gasrapporter och miljökontor</b><div class="xs mut">Årsrapport per kund, status inlämnad och miljökontorets e-post per kommun.</div></div><button class="btn pri" data-act="fgasOv">Öppna F-gasrapporter</button></div></div><div class="card"><h3>Ny tub</h3>${tubSummary()}<div class="grid g4" id="tubform">
  <label class="fl"><span>Tubnummer</span><input id="tNr" placeholder="t.ex. TUB-32"></label>
  <label class="fl"><span>Köldmedium</span><select id="tGas">${optsH(Object.keys(GAS),'R32')}</select></label>
  <label class="fl"><span>Vikt (kg)</span><input id="tKg" type="number" step="any" inputmode="decimal"></label>
  <label class="fl"><span>Ursprung</span><select id="tUr">${optsH(['Jungfrulig','Återvunnen','Regenererad'],'Jungfrulig')}</select></label></div>
  <div style="margin-top:10px"><button class="btn pri" data-act="addTub">Lägg till tub</button></div></div>
- ${S.gastuber.map(t=>`<div class="card row"><div class="sp"><div class="b">${esc(t.nr)} ${badge(t.gas+' · GWP '+(GAS[t.gas]??'?'),'info')} ${badge(t.ursprung)}</div><div class="sm mut">Kvar <b style="color:var(--ink)">${num(t.kvar)} kg</b> av ${num(t.start)} kg</div></div><button class="btn sm bad" data-act="delTub" data-id="${t.id}">Ta bort</button></div>`).join('')||'<div class="card mut">Inga tuber registrerade.</div>'}
+ ${S.gastuber.map(t=>`<div class="card row"><div class="sp"><div class="b">${esc(t.nr)} ${badge(t.gas+' · GWP '+(GAS[t.gas]??'?'),'info')} ${badge(t.ursprung)}</div><div class="sm mut">Kvar <b style="color:var(--ink)">${num(t.kvar)} kg</b> av ${num(t.start)} kg</div></div>${t.lev?badge(t.lev):''}${+t.hyra>0?badge(num(t.hyra,0)+' kr/'+(t.hyraPer||'mån')):''}${t.retur?badge('Returnerad '+t.retur.datum,'ok'):''}<button class="btn sm" data-act="tubOpen" data-id="${t.id}">Inköp & hyra</button><button class="btn sm bad" data-act="delTub" data-id="${t.id}">Ta bort</button></div>`).join('')||'<div class="card mut">Inga tuber registrerade.</div>'}
  <div class="card"><h3>Gasuttag (massbalans)</h3>${S.gasLogg.length?`<div class="scroll"><table><tr><th>Datum</th><th>Händelse</th><th>Tub</th><th>Gas</th><th>kg</th><th>Kund</th><th>Faktura</th></tr>${[...S.gasLogg].reverse().slice(0,40).map(g=>`<tr><td>${g.datum}</td><td>${esc(g.typ||'Påfyllning')}</td><td>${esc(g.tub)}</td><td>${esc(g.gas)}</td><td>${num(g.kg)}</td><td>${esc(g.kund)}</td><td>${esc(g.faktura)}</td></tr>`).join('')}</table></div>`:'<div class="mut sm">Uttag loggas automatiskt när du skapar en faktura med gas.</div>'}</div></div>`}
 
 function vSet(){const s=S.settings,A={a:'data-s'},ok=toolsOK();
@@ -535,10 +535,10 @@ const ACT={
   if(d.gas.tubId&&+d.gas.kg>0){const tub=S.gastuber.find(x=>x.id===d.gas.tubId);tub.kvar=r2(tub.kvar-d.gas.kg);const ag=(c.aggregat||[]).find(a=>a.id===d.gas.agId);
    gas={tub:tub.nr,gas:tub.gas,kg:+d.gas.kg,ursprung:d.gas.ursprung,gwp:GAS[tub.gas],aggregat:ag?ag.namn:''};
    S.gasLogg.push({id:uid(),datum:d.utfort,tub:tub.nr,gas:tub.gas,kg:+d.gas.kg,kund:c.namn,kundId:c.id,faktura:nummer,ursprung:d.gas.ursprung,typ:'Påfyllning',agId:d.gas.agId||'',orsak:d.gas.orsak||'Service / underhåll',tekniker:s.tekniker||''})}
-  const sal={};['foretag','orgnr','adress','postnr','ort','sate','tel','epost','webb','bankgiro','plusgiro','iban','bic','fskatt','ranta','certForetag','certPerson','tekniker','certKat'].forEach(k=>sal[k]=s[k]);
+  const sal={};['foretag','orgnr','adress','postnr','ort','sate','tel','epost','webb','bankgiro','plusgiro','iban','bic','fskatt','ranta','certForetag','certPerson','tekniker','certKat','paminnAvgift','swish'].forEach(k=>sal[k]=s[k]);
   const f={id:uid(),nummer,datum:d.datum,utfort:d.utfort,villkor:+d.villkor||30,forfaller:addDays(d.datum,+d.villkor||30),ref:d.ref,kundId:c.id,
    kund:{namn:c.namn,typ:c.typ,orgnr:c.orgnr,adress:c.adress,postnr:c.postnr,ort:c.ort,kontakt:c.kontakt,epost:c.epost,fastighet:c.fastighet,brfOrg:c.brfOrg,lgh:c.lgh},sal,rows:t.rows,calc:t,rot:d.rot&&!d.omv,omv:!!d.omv,rotStatus:d.rot&&!d.omv?'Ej begärd':null,atg:d.atg,notering:d.notering,gas,ocr:ocrOf(nummer),betald:null,skapad:new Date().toISOString(),laast:true,arkivTill:`${y+7}-12-31`};
-  S.meta.seq[y]=n;S.fakturor.unshift(f);save();closeModal();S.ui.tab='fakturor';render();toast(`Faktura ${nummer} skapad och låst`,'ok');openInvView(f.id)},
+  S.meta.seq[y]=n;try{artDeduct(f)}catch(e){}S.fakturor.unshift(f);save();closeModal();S.ui.tab='fakturor';render();toast(`Faktura ${nummer} skapad och låst`,'ok');openInvView(f.id)},
  viewInv(d){openInvView(d.id)},print(){window.print()},
  pay(d){openModal({title:'Markera betald',draft:{id:d.id,datum:today()},body(){return inp('Betaldatum','datum',this.draft.datum,{t:'date'})},foot:()=>`<button class="btn" data-act="close">Avbryt</button><button class="btn ok" data-act="savePay">Spara</button>`})},
  savePay(){S.fakturor.find(x=>x.id===M.draft.id).betald=M.draft.datum;save();closeModal();render()},
@@ -1025,7 +1025,7 @@ function openInvoice(kid,pre={}){const s=S.settings;
   <div class="grid g2" style="align-items:end"><label class="fl"><span>Lägg till fakturarad</span><select data-pick="row"><option value="">＋ Välj rad …</option>
    ${kav?`<optgroup label="Kundens avtal"><option value="kav">★ ${esc(kav.namn)} – ${num(avtalSum(kav,c))} kr ${perTxt(kav.per)}</option></optgroup>`:''}
    <optgroup label="Arbete & resa"><option value="arbete">Arbete kyltekniker – ${num(s.timpris)} kr/h</option><option value="bil">Servicebil / inställelse – ${num(s.bil)} kr</option><option value="jour">Akut jour – ${num(s.jourTim)} kr/h</option></optgroup>
-   <optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
+   ${artOptHtml()}<optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
    <optgroup label="Serviceavtal">${s.avtal.map((a,i)=>a.pris>0?`<option value="av:${i}">${esc(a.namn)} – ${num(avtalSum(a,c))} kr ${perTxt(a.per)}</option>`:'').join('')}</optgroup>
    <optgroup label="Övrigt"><option value="fri">Fri rad (skriv själv)</option></optgroup></select></label>
   <div class="xs mut">Räddningsbesök prissätts automatiskt efter antal aggregat som är inlagda hos kunden.</div></div>
@@ -1099,6 +1099,7 @@ const PICK={
   if(v==='raddning'){if(!d.rows.some(r=>r.auto==='rad1'))d.rows.push({t:'Akut räddningsbesök & inventering (F-gas) – första aggregatet',q:1,u:'st',p:s.raddning1,arb:false,auto:'rad1'})}
   else if(v==='kav'){const c=custById(d.kundId),a=s.avtal.find(x=>x.namn===c.avtal);if(a)d.rows.push(...avtalRows(a,c))}
   else if(v.startsWith('av:')){const a=s.avtal[+v.slice(3)];d.rows.push(...avtalRows(a,custById(d.kundId)))}
+  else if(v.startsWith('art:')){const a=artById(v.slice(4));if(a)d.rows.push({t:a.namn,q:1,u:a.enhet||'st',p:artPris(a),arb:false,art:a.id})}
   else if(ROWMK[v])d.rows.push(ROWMK[v](s));
   renderModal()}};
 document.addEventListener('change',e=>{const el=e.target,ds=el.dataset||{};
@@ -1408,7 +1409,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='5.4';
+const APPV='5.5';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -1726,7 +1727,7 @@ Object.assign(ACT,{
 });
 
 /* ===== M. Synk mellan enheter via Google Drive ===== */
-const CORE_COLS=['customers','fakturor','jobb','gastuber','gasLogg','kontrollLogg'],SYNC_COLS=[...CORE_COLS,'utgifter','verifikat','anstallda','lonespec','moten','godkannanden','avfall','plPlatser','plLogg'];
+const CORE_COLS=['customers','fakturor','jobb','gastuber','gasLogg','kontrollLogg'],SYNC_COLS=[...CORE_COLS,'utgifter','verifikat','anstallda','lonespec','moten','godkannanden','avfall','plPlatser','plLogg','artiklar','lagerLogg'];
 const LOCAL_ONLY=['gemini','brave','gClientId'];
 const DRIVE_FOLDER='Klimatfokus',DRIVE_FILE='klimatfokus-data.json',SCOPE='https://www.googleapis.com/auth/drive.file';
 const API='https://www.googleapis.com/drive/v3',UPL='https://www.googleapis.com/upload/drive/v3';
@@ -2550,7 +2551,7 @@ function offPickerHtml(d,c){const s=S.settings,kav=c&&s.avtal.find(a=>a.namn===c
  return`<label class="fl"><span>Lägg till rad i offerten</span><select data-pick="row"><option value="">＋ Välj rad …</option>
    ${kav?`<optgroup label="Kundens avtal"><option value="kav">★ ${esc(kav.namn)} – ${num(avtalSum(kav,c))} kr ${perTxt(kav.per)}</option></optgroup>`:''}
    <optgroup label="Serviceavtal">${s.avtal.map((a,i)=>a.pris>0?`<option value="av:${i}">${esc(a.namn)} – ${num(avtalSum(a,c))} kr ${perTxt(a.per)}</option>`:'').join('')}</optgroup>
-   <optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
+   ${artOptHtml()}<optgroup label="F-gas"><option value="raddning">Räddningsbesök – ${num(s.raddning1)} kr + ${num(s.raddning2)} kr per extra aggregat</option><option value="fgas">F-gasadministration – ${num(s.fgasAdmin)} kr</option></optgroup>
    <optgroup label="Arbete & resa"><option value="arbete">Arbete kyltekniker – ${num(s.timpris)} kr/h</option><option value="bil">Servicebil / inställelse – ${num(s.bil)} kr</option><option value="jour">Akut jour – ${num(s.jourTim)} kr/h</option></optgroup>
    <optgroup label="Övrigt"><option value="fri">Fri rad (skriv själv)</option></optgroup></select></label>`}
 function openOffert(cid,oid){const c=custById(cid);if(!c)return;const s=S.settings,ex=oid&&(c.offerter||[]).find(o=>o.id===oid);
@@ -2885,7 +2886,7 @@ Object.assign(ACT,{
   const dup=(S.utgifter||[]).find(x=>x.id!==d.id&&!x.void&&x.lev.trim().toLowerCase()===String(d.lev).trim().toLowerCase()&&x.datum===d.datum&&Math.abs(+x.brutto-+d.brutto)<0.005);
   if(dup&&!await askConfirm(`Det finns redan en utgift från ${dup.lev} samma dag med samma belopp (${dup.vnr}). Spara ändå?`,{ok:'Spara ändå'}))return;
   if(!d.bild&&!await askConfirm('Kvitto saknas. Spara utan kvitto? (Du kan lägga till det senare.)',{ok:'Spara utan kvitto'}))return;
-  const u={...d};['_m','_t','_auto'].forEach(k=>delete u[k]);u.brutto=r2(+u.brutto);u.momsPct=+u.momsPct||0;u.lev=String(u.lev).trim();
+  const u={...d};['_m','_t','_auto'].forEach(k=>delete u[k]);u.brutto=r2(+u.brutto);u.momsPct=+u.momsPct||0;u.lev=String(u.lev).trim();if(u.tubId){const tb=S.gastuber.find(x=>x.id===u.tubId);if(tb)tb.utgId=u.id}
   if(u.satt!=='lev'){u.forfaller='';u.betalat='';u.levNr=''}
   const yr=String(u.datum).slice(0,4);
   if(!o)u.vnr=bokNext('U',u.datum);else if(!o.vnr||String(o.vnr).slice(1,5)!==yr){u.vnr=bokNext('U',u.datum)}
@@ -3399,6 +3400,53 @@ Object.assign(ACT,{
  async skvPay(){const per=lnUi().per,T=lonMonth(per);if(!T.rows.length||T.betald)return;const dt=today();if(bokLocked(dt))return toast('Perioden är låst','bad');if(!await askConfirm(`Bokför betalning av ${kr(T.betala)} till Skatteverket (skatt ${kr(T.skatt)} + avgifter ${kr(T.ag)}) ${dt}? Gör det först när du faktiskt betalat.`,{ok:'Bokför'}))return;
   const st=S.settings,v={id:uid(),vnr:bokNext('M',dt),datum:dt,text:`Betalning skatt och avgifter ${per}`,rader:[{konto:st.kSkatt,d:T.skatt,k:0},{konto:st.kAgSkuld,d:T.ag,k:0},{konto:st.kBank||'1930',d:0,k:T.betala}].filter(r=>r.d||r.k),rattar:'',skapad:new Date().toISOString()};(S.verifikat=S.verifikat||[]).unshift(v);T.rows.forEach(r=>{r.s.skvVnr=v.vnr;r.s.skvDatum=dt});save();auditAdd('Lön',`Betalning till Skatteverket ${per} bokförd (${v.vnr}, ${num(T.betala)} kr)`);render();toast('Bokförd som '+v.vnr,'ok')}});
 document.addEventListener('change',e=>{const el=e.target;if(el&&el.dataset&&el.dataset.ln){const u=lnUi();u[el.dataset.ln]=el.value;render()}});
+/* ===== Material & lager i bilen (v5.5) ===== */
+const artPris=a=>+a.utpris>0?+a.utpris:r2((+a.inpris||0)*(1+(a.paslag!==undefined&&a.paslag!==''?+a.paslag:(+S.settings.paslag||0))/100));
+const artById=id=>(S.artiklar||[]).find(a=>a.id===id);
+const artOptHtml=()=>(S.artiklar||[]).length?`<optgroup label="Material">${S.artiklar.slice().sort((a,b)=>a.namn.localeCompare(b.namn,'sv')).map(a=>`<option value="art:${a.id}">${esc(a.namn)} – ${num(artPris(a))} kr/${esc(a.enhet||'st')}${a.lager!==undefined&&a.lager!==''?' ('+num(a.lager,0)+' i lager)':''}</option>`).join('')}</optgroup>`:'';
+const artPickHtml=()=>(S.artiklar||[]).length?`<label class="fl" style="margin:0;min-width:220px"><select data-pick="aoart"><option value="">＋ Material från lagret …</option>${S.artiklar.slice().sort((a,b)=>a.namn.localeCompare(b.namn,'sv')).map(a=>`<option value="${a.id}">${esc(a.namn)}${a.lager!==undefined&&a.lager!==''?' ('+num(a.lager,0)+')':''}</option>`).join('')}</select></label>`:'';
+const artLow=()=>(S.artiklar||[]).filter(a=>a.min!==''&&a.min!==undefined&&+a.min>0&&(+a.lager||0)<=+a.min);
+function artDeduct(f){(f.rows||[]).forEach(r=>{if(!r.art)return;const a=artById(r.art);if(!a)return;a.lager=r2((+a.lager||0)-(+r.q||0));(S.lagerLogg=S.lagerLogg||[]).push({id:uid(),datum:today(),art:a.id,q:-(+r.q||0),ref:'Faktura '+f.nummer})})}
+function matCard(){const l=(S.artiklar||[]).slice().sort((a,b)=>a.namn.localeCompare(b.namn,'sv')),low=artLow();
+ return`<div class="card"><div class="row" style="flex-wrap:wrap"><div class="sp"><h3 style="margin:0">Material & lager i bilen</h3><div class="xs mut">Artiklar med inköpspris och påslag. Välj dem på faktura, offert och arbetsorder – lagret räknas ner när fakturan skapas.</div></div><button class="btn pri" data-act="artNew">+ Artikel</button></div>
+ ${low.length?`<div class="step warn" style="margin-top:8px"><div>📦</div><div class="sm"><b>Dags att beställa:</b> ${low.map(a=>esc(a.namn)+' ('+num(+a.lager||0,0)+' kvar)').join(', ')} <button class="btn sm" data-act="artOrder">Beställningslista</button></div></div>`:''}
+ ${l.length?`<div class="scroll" style="margin-top:8px"><table class="rws" style="width:100%"><tr><th>Artikel</th><th>Lev.</th><th class="right">Inpris</th><th class="right">Utpris</th><th class="right">I lager</th><th></th></tr>${l.map(a=>`<tr><td>${esc(a.namn)}${a.nr?`<div class="xs mut">${esc(a.nr)}</div>`:''}</td><td>${esc(a.lev||'')}</td><td class="right">${num(+a.inpris||0)}</td><td class="right">${num(artPris(a))}</td><td class="right">${a.lager===''||a.lager===undefined?'–':`<b style="color:${artLow().includes(a)?'var(--warn)':'inherit'}">${num(+a.lager||0,(+a.lager||0)%1?1:0)}</b> ${esc(a.enhet||'st')}`}</td><td style="white-space:nowrap"><button class="btn sm" data-act="artAdj" data-id="${a.id}" data-n="1">+</button><button class="btn sm" data-act="artAdj" data-id="${a.id}" data-n="-1">−</button><button class="btn sm" data-act="artEdit" data-id="${a.id}">Ändra</button></td></tr>`).join('')}</table></div>`:'<div class="sm mut" style="margin-top:8px">Inga artiklar ännu. Lägg in det du oftast använder: filtertorkar, kopparrör, isolering, kondensatpumpar, kontaktorer …</div>'}</div>`}
+function artOpen(a0){const isNew=!a0,d=a0?JSON.parse(JSON.stringify(a0)):{id:uid(),nr:'',namn:'',enhet:'st',inpris:0,paslag:'',utpris:'',lev:S.settings.avfMott||'',lager:'',min:''};
+ openModal({title:isNew?'Ny artikel':'Artikel – '+d.namn,wide:true,kind:'art',draft:d,isNew,
+  body(){const d=this.draft;return`<div class="grid g3">${inp('Benämning','namn',d.namn,{w:'f2'})}${inp('Artikelnr (grossistens)','nr',d.nr)}${inp('Enhet','enhet',d.enhet)}${inp('Leverantör','lev',d.lev)}${inp('Inköpspris kr (ex moms)','inpris',d.inpris,{n:1,r:1})}${inp('Påslag % (tomt = standard '+num(+S.settings.paslag||0,0)+' %)','paslag',d.paslag,{n:0,r:1})}${inp('Fast utpris kr (valfritt)','utpris',d.utpris,{n:0,r:1})}${inp('Antal i lager','lager',d.lager)}${inp('Beställ när det är kvar','min',d.min)}</div><div class="sm" style="margin-top:6px">Utpris på fakturan: <b>${kr(artPris(d))}</b> per ${esc(d.enhet||'st')} ex moms.</div>`},
+  foot(){return`<button class="btn" data-act="close">Avbryt</button>${this.isNew?'':'<button class="btn bad" data-act="artDel">Ta bort</button>'}<button class="btn pri" data-act="artSave">Spara</button>`}})}
+
+/* ===== Gas: inköp, tubhyra och retur (v5.5) ===== */
+const tubHyraMan=t=>+t.hyra>0?(t.hyraPer==='år'?+t.hyra/12:+t.hyra):0;
+const tubAktiv=t=>!t.retur;
+function tubBanner(steps){const tomma=S.gastuber.filter(t=>tubAktiv(t)&&(+t.kvar||0)<0.1&&+t.hyra>0);if(tomma.length)steps.push({c:'info',t:`${tomma.length} tom${tomma.length>1?'ma':''} tub${tomma.length>1?'er':''} med hyra – lämna tillbaka`,d:tomma.slice(0,5).map(t=>esc(t.nr)+' ('+esc(t.lev||'grossist')+')').join(', ')+'. Hyran löper tills tuben är återlämnad. Markera "Returnerad" under Gas & lager.',b:['Öppna','tab','gastuber']});
+ const ejBokf=S.gastuber.filter(t=>+t.inprisKg>0&&!t.utgId&&!t.retur);if(ejBokf.length)steps.push({c:'info',t:`Gasinköp att bokföra (${ejBokf.length})`,d:ejBokf.slice(0,5).map(t=>esc(t.nr)+' '+esc(t.gas)).join(', ')+'. Bokför leverantörsfakturan så att kostnaden kommer med.',b:['Öppna','tab','gastuber']})}
+function tubSummary(){const akt=S.gastuber.filter(tubAktiv),hyra=akt.reduce((x,t)=>x+tubHyraMan(t),0),varde=akt.reduce((x,t)=>x+(+t.inprisKg||0)*(+t.kvar||0),0);
+ return akt.length?`<div class="sm" style="margin:6px 0">Tuber hos dig: <b>${akt.length}</b>${hyra?` · tubhyra ca <b>${kr(hyra)}</b>/mån`:''}${varde?` · gas i lager ca <b>${kr(varde)}</b> (inköpsvärde)`:''}</div>`:''}
+function tubOpen(t0){const d=JSON.parse(JSON.stringify(t0));d.lev=d.lev||'';
+ openModal({title:'Tub '+d.nr+' – '+d.gas,wide:true,kind:'tub',draft:d,
+  body(){const d=this.draft,tot=r2((+d.inprisKg||0)*(+d.start||0));return`<div class="grid g3">${inp('Leverantör (grossist)','lev',d.lev)}${inp('Inköpsdatum','inkop',d.inkop||'',{t:'date'})}${inp('Leverantörens fakturanr','levNr',d.levNr||'')}${inp('Inköpspris kr/kg (ex moms)','inprisKg',d.inprisKg||0,{n:1,r:1})}${inp('Tubhyra kr','hyra',d.hyra||0,{n:1})}${sel('Hyra per','hyraPer',d.hyraPer||'mån',['mån','år'])}${inp('Pant kr','pant',d.pant||0,{n:1})}${inp('Kvar i tuben kg','kvar',d.kvar,{n:1})}</div>
+   <div class="sm" style="margin-top:6px">Inköpsvärde: <b>${kr(tot)}</b> ex moms (${num(d.start)} kg).${d.utgId?' Inköpet är bokfört.':''}${d.retur?` Returnerad ${esc(d.retur.datum)} (${num(d.retur.kg)} kg kvar vid retur).`:''}</div>
+   <div class="xs mut" style="margin-top:4px">Ändrar du "kvar i tuben" manuellt påverkas inte massbalansen – använd fakturan eller gasuttag för påfyllningar hos kund.</div>`},
+  foot(){const d=this.draft;return`<button class="btn" data-act="close">Avbryt</button>${!d.utgId&&+d.inprisKg>0?'<button class="btn" data-act="tubBokf">📒 Bokför inköpet</button>':''}${d.retur?'':'<button class="btn" data-act="tubRetur">↩ Returnerad till leverantör</button>'}<button class="btn pri" data-act="tubSave">Spara</button>`}})}
+function tubStore(){const d=M.draft,i=S.gastuber.findIndex(x=>x.id===d.id);if(i<0)return null;S.gastuber[i]={...S.gastuber[i],...d};save();return S.gastuber[i]}
+
+Object.assign(ACT,{
+ artNew(){artOpen(null)},artEdit(d){const a=artById(d.id);if(a)artOpen(a)},
+ artSave(){const d=M.draft;if(!String(d.namn||'').trim())return toast('Skriv en benämning','bad');['inpris'].forEach(k=>d[k]=+d[k]||0);['lager','min','utpris','paslag'].forEach(k=>{if(d[k]!==''&&d[k]!==undefined)d[k]=parseFloat(String(d[k]).replace(',','.'));if(Number.isNaN(d[k]))d[k]=''});
+  S.artiklar=S.artiklar||[];const i=S.artiklar.findIndex(x=>x.id===d.id);if(i>=0)S.artiklar[i]=d;else S.artiklar.push(d);save();closeModal();render();toast('Sparat','ok')},
+ async artDel(){if(!await askConfirm('Ta bort artikeln?',{ok:'Ta bort',danger:1}))return;S.artiklar=(S.artiklar||[]).filter(x=>x.id!==M.draft.id);save();closeModal();render()},
+ artAdj(d){const a=artById(d.id);if(!a)return;a.lager=r2((+a.lager||0)+(+d.n));(S.lagerLogg=S.lagerLogg||[]).push({id:uid(),datum:today(),art:a.id,q:+d.n,ref:'Manuell justering'});save();render()},
+ artOrder(){const l=artLow(),by={};l.forEach(a=>{const k=a.lev||'Leverantör';(by[k]=by[k]||[]).push(a)});const txt=Object.entries(by).map(([lev,arr])=>`${lev}:\n`+arr.map(a=>`- ${a.namn}${a.nr?' ('+a.nr+')':''}: ${Math.max(1,Math.ceil((+a.min||0)*2-(+a.lager||0)))} ${a.enhet||'st'}`).join('\n')).join('\n\n');
+  openModal({title:'Beställningslista',kind:'order',body:()=>`<textarea style="width:100%;min-height:220px" readonly>${esc(txt)}</textarea><div class="xs mut">Förslag: fyll på till dubbla beställningsnivån. Kopiera och skicka till grossisten.</div>`,foot:()=>`<button class="btn" data-act="close">Stäng</button><button class="btn pri" data-act="artOrderCopy">📋 Kopiera</button>`});M._txt=txt},
+ artOrderCopy(){try{navigator.clipboard.writeText(M._txt);toast('Kopierat','ok')}catch(e){toast('Markera texten och kopiera','bad')}},
+ tubOpen(d){const t=S.gastuber.find(x=>x.id===d.id);if(t)tubOpen(t)},
+ tubSave(){const t=tubStore();if(!t)return;closeModal();render();toast('Sparat','ok')},
+ tubBokf(){const t=tubStore();if(!t)return;const ex=r2((+t.inprisKg||0)*(+t.start||0));closeModal();t._pendUtg=1;openUtgift(null,{datum:t.inkop||today(),lev:t.lev||'',text:`Köldmedium ${t.gas} ${num(t.start)} kg, tub ${t.nr}`,konto:'4010',brutto:r2(ex*1.25),momsPct:25,satt:'lev',forfaller:addDays(t.inkop||today(),30),levNr:t.levNr||'',tubId:t.id});toast('Kontrollera beloppet mot leverantörsfakturan och spara','ok')},
+ async tubRetur(){const t=tubStore();if(!t)return;if(!await askConfirm(`Markera tub ${t.nr} som återlämnad till ${t.lev||'leverantören'} idag?${(+t.kvar||0)>0.05?` Det finns ${num(t.kvar)} kg kvar – den mängden räknas som returnerad.`:''}`,{ok:'Returnerad'}))return;
+  t.retur={datum:today(),kg:+t.kvar||0};if((+t.kvar||0)>0)S.gasLogg.push({id:uid(),datum:today(),tub:t.nr,gas:t.gas,kg:+t.kvar,kund:t.lev||'Leverantör',typ:'Retur till leverantör',tekniker:S.settings.tekniker||''});t.kvar=0;save();auditAdd('Gas',`Tub ${t.nr} returnerad`);closeModal();render()}});
+Object.assign(PICK,{aoart(v){const a=artById(v);if(!a||!M||!M.draft)return;M.draft.material=M.draft.material||[];M.draft.material.push({t:a.namn,q:1,u:a.enhet||'st',art:a.id});renderModal()}});
+
 /* ===== Arbetsorder med signatur och foton (v5.4) ===== */
 const AO_IMG={};
 const aoImgPut=(id,url)=>IDB.tx('kv','readwrite',s=>s.put(url,'aoimg:'+id));
@@ -3470,7 +3518,7 @@ Object.assign(ACT,{
   d.sign=out.toDataURL('image/png');const n=new Date();d.signDatum=today();d.signTid=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');const j=aoStore();if(!j)return;auditAdd('Arbetsorder',`${j.ao.nr} signerad av ${d.signNamn}`);renderModal();toast('Signerad och låst','ok')},
  aoSave(){const j=aoStore();if(!j)return;closeModal();render();toast('Arbetsorder '+j.ao.nr+' sparad','ok')},
  async aoPdf(){const j=aoStore();if(!j)return;await aoLoadImgs(j.ao.foton);closeModal();dokSend(dokDef('arbetsorder',j.kundId,j.id))},
- aoInv(){const j=aoStore();if(!j)return;closeModal();ACT.jobInv({id:j.id})},
+ aoInv(){const j=aoStore();if(!j)return;closeModal();ACT.jobInv({id:j.id});if(!M||!M.draft||!Array.isArray(M.draft.rows))return;const s=S.settings,a=j.ao;if(+a.timmar>0&&!M.draft.rows.some(r=>r.ao==='tid'))M.draft.rows.push({t:'Arbete kyltekniker',q:+a.timmar,u:'h',p:+s.timpris||0,arb:true,ao:'tid'});(a.material||[]).forEach(m=>{const ar=m.art?artById(m.art):null;M.draft.rows.push({t:m.t,q:+m.q||1,u:m.u||'st',p:ar?artPris(ar):0,arb:false,...(ar?{art:ar.id}:{})})});M.draft.notering=[M.draft.notering,'Arbetsorder '+a.nr+(a.signNamn?', godkänd av '+a.signNamn+' '+a.signDatum:'')].filter(Boolean).join('\n');renderModal();if((a.material||[]).some(m=>!m.art))toast('Kontrollera priset på material som inte finns i artikelregistret','bad')},
  urGo(d){urOpen(d.c,d.a)},
  urFromAg(){const cid=M.cid,id=M.draft&&M.draft.id;if(!id||!custById(cid)||!(custById(cid).aggregat||[]).some(a=>a.id===id))return toast('Spara aggregatet först','bad');closeModal();urOpen(cid,id)},
  urSend(){const c=custById(M.cid),a=c&&(c.aggregat||[]).find(x=>x.id===M.agId);if(!a)return;const d={...M.draft};a.underrattad=today();a.urTyp=d.typ;a.urDatum=d.datum;save();auditAdd('F-gas',`Underrättelse till miljökontoret: ${c.namn} – ${a.namn||a.gas}`);closeModal();UR_DRAFT[a.id]=d;dokSend(dokDef('underrattelse',c.id,a.id))}});
