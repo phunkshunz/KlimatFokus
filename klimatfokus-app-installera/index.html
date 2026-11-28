@@ -343,7 +343,7 @@ function vIdag(){
  const rotT=S.fakturor.filter(f=>f.typ!=='kredit'&&!f.kreditTot&&f.rot&&f.betald&&f.rotStatus!=='Utbetald'&&f.rotStatus!=='Begärd');
  if(rotT.length)steps.push({c:'warn',t:`${rotT.length} ROT-begäran att skicka till Skatteverket`,d:`Kunden har betalat sin del. Begäran ska vara inne senast 31 januari året efter betalningsåret.`,b:['Skapa ROT-fil','rotOpen','']});
  const lb=S.meta.lastBackup?daysBetween(S.meta.lastBackup,t):null;
- enrBanner(steps);fgasBanner(steps);dunBanner(steps);bokBanner(steps);safeBanner(steps);calBanner(steps);ldBanner(steps);try{arkBanner(steps)}catch(e){}sakBanner(steps);rojBanner(steps);avtalBanner(steps);tomBanner(steps);followBanner(steps);testBanner(steps);try{bolagBanner(steps)}catch(e){}try{bvBanner(steps)}catch(e){}try{avfBanner(steps)}catch(e){}try{plBanner(steps)}catch(e){}try{urBanner(steps)}catch(e){}try{tubBanner(steps)}catch(e){}try{kjBanner(steps)}catch(e){}try{const lo=artLow();if(lo.length)steps.push({c:'info',t:`Material att beställa (${lo.length})`,d:lo.slice(0,5).map(a=>esc(a.namn)).join(', '),b:['Öppna','tab','gastuber']})}catch(e){}kreditBanner(steps);syncBanner(steps);
+ enrBanner(steps);fgasBanner(steps);dunBanner(steps);bokBanner(steps);safeBanner(steps);calBanner(steps);ldBanner(steps);try{arkBanner(steps)}catch(e){}try{sysdokBanner(steps)}catch(e){}sakBanner(steps);rojBanner(steps);avtalBanner(steps);tomBanner(steps);followBanner(steps);testBanner(steps);try{bolagBanner(steps)}catch(e){}try{bvBanner(steps)}catch(e){}try{avfBanner(steps)}catch(e){}try{plBanner(steps)}catch(e){}try{urBanner(steps)}catch(e){}try{tubBanner(steps)}catch(e){}try{kjBanner(steps)}catch(e){}try{const lo=artLow();if(lo.length)steps.push({c:'info',t:`Material att beställa (${lo.length})`,d:lo.slice(0,5).map(a=>esc(a.namn)).join(', '),b:['Öppna','tab','gastuber']})}catch(e){}kreditBanner(steps);syncBanner(steps);
  const mo=new Date().getMonth();
  const stora=S.customers.flatMap(c=>anlaggningar(c).filter(a=>a.t>=14&&!a.gransfall).map(a=>({c,a}))),gransF=S.customers.flatMap(c=>anlaggningar(c).filter(a=>a.gransfall).map(a=>({c,a})));
  if(mo<=2&&stora.length)steps.push({c:'info',t:`Årsrapport F-gas senast 31 mars (${stora.length} anläggning${stora.length>1?'ar':''} ≥ 14 ton CO₂e)`,d:stora.slice(0,6).map(x=>`${esc(x.c.namn)} – ${esc(x.a.namn)} (${num(x.a.t)} t)`).join('<br>')});
@@ -1466,7 +1466,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='6.9.1';
+const APPV='7.0';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -1775,7 +1775,7 @@ function sieOpen(){const ys=sieYears();
   foot(){const r=sieBuild(this.draft);return`<button class="btn" data-act="close">Stäng</button><button class="btn" data-act="sieCsv">⬇ Fakturaunderlag (CSV)</button><button class="btn pri" data-act="sieDl" ${r.V.length&&!r.problems.length?'':'disabled'}>⬇ SIE4-fil (.se)</button>`}})}
 function sieCard(){return`<div class="card"><h3>Bokföring & revisor</h3><div class="sm mut" style="margin-bottom:10px">Konton används när du exporterar SIE-filen. Standardvärdena följer BAS-kontoplanen – ändra om din redovisningskonsult använder andra konton.</div>
  <div class="grid g3">${KTO.map(k=>inp(k[1],k[0],S.settings[k[0]]||k[2],{a:'data-s'})).join('')}</div>
- ${ibSummary()}<div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="ibOpen">📒 Räkenskapsår & ingående balanser</button><button class="btn pri" data-act="pkgOpen">📦 Paket till redovisningskonsult</button><button class="btn" data-act="sieOpen">⬇ Exportera till revisor / Fortnox…</button></div></div>`}
+ ${ibSummary()}<div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="ibOpen">📒 Räkenskapsår & ingående balanser</button><button class="btn" data-act="sysdokOpen">📘 Systemdokumentation</button><button class="btn pri" data-act="pkgOpen">📦 Paket till redovisningskonsult</button><button class="btn" data-act="sieOpen">⬇ Exportera till revisor / Fortnox…</button></div></div>`}
 function dlFile(name,data,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 Object.assign(ACT,{
  sieOpen(){sieOpen()},
@@ -4527,6 +4527,42 @@ Object.assign(ACT,{pkgOpen(){pkgOpen()},
  async revDl(){const ar=M.draft.ar;toast('Skapar paket…');try{const r=await revBuild(ar);dlFile(`underlag-redovisning-${ar}-${today()}.zip`,r.blob,'application/zip');toast(`Paket med ${r.n} filer nedladdat`,'ok')}catch(e){toast('Kunde inte skapa paketet: '+(e.message||e),'bad')}}});
 
 
+/* ===== AH. Systemdokumentation (bokföringslagen 5 kap. 11 §) – genereras ur appens inställningar ===== */
+const SYS_SERIER=[['A','Kundfakturor och kreditfakturor','Skapas automatiskt när en faktura sparas. Fakturanumret är löpande och unikt.'],
+ ['K','Inbetalningar, återbetalningar och ROT-utbetalningar','Skapas när en faktura markeras betald eller ROT markeras utbetald.'],
+ ['U','Utgifter och kvitton','Varje utgift får ett verifikationsnummer (U-år-nr) och ett fotograferat eller uppladdat underlag.'],
+ ['L','Betalning av leverantörsfakturor','Skapas när en leverantörsfaktura markeras betald.'],
+ ['M','Manuella verifikat och löner','Skrivs in för hand (t.ex. lön, skattekonto, bokslutsposter).']];
+function sysdokSheet(){const s=S.settings,ar=ynow(),R=rakRange(ar),used=new Set();try{bokVer(ar).V.forEach(v=>v.L.forEach(l=>used.add(l[0])))}catch(e){}
+ KTO.forEach(k=>used.add(kto(k[0])));const kp=[...used].filter(Boolean).sort();
+ const huvud=s.bokHuvud||'appen',ib=s.ib&&s.ib.ar?`${rakRange(s.ib.ar).fr} (${esc(s.ib.kalla||'manuell inmatning')})`:'inte inlagda';
+ const sec=(t,b)=>`<div class="lbl" style="margin-top:14px">${esc(t)}</div>${b}`;
+ return`<div class="sheet" id="a4">${docHead('Systemdokumentation',[['Företag',s.foretag],['Org.nr',fmtOrg(s.orgnr)],['Upprättad',today()],['Appversion',APPV]])}
+ ${sec('1. Bokföringssystemet',`<table class="rws"><tr><td>System</td><td>Klimatfokus (webbapp/PWA). Data lagras i webbläsarens databas (IndexedDB) på användarens enheter${S.meta.sync&&S.meta.sync.on?' och synkas till Google Drive':''}${s.encOn?', krypterat med lösenfras':''}.</td></tr>
+  <tr><td>Huvudbokföring förs i</td><td>${esc(huvud==='appen'?'Klimatfokus (denna app)':huvud)}${huvud!=='appen'?'. Klimatfokus används för fakturering och underlag; verifikationerna förs över med SIE4-fil.':'. Revisor/redovisningskonsult får SIE4-fil.'}</td></tr>
+  <tr><td>Räkenskapsår</td><td>${esc(rakMonthLabel(rakStart()))} (innevarande: ${R.fr} – ${R.til})</td></tr>
+  <tr><td>Redovisningsmetod</td><td>Faktureringsmetoden (fordringar och skulder bokförs vid fakturering)</td></tr>
+  <tr><td>Ingående balanser</td><td>${ib}</td></tr>
+  <tr><td>Bokföringsansvarig</td><td>${esc(s.tekniker||s.driftNamn||s.referens||'—')}</td></tr></table>`)}
+ ${sec('2. Verifikationsserier',`<table class="rws"><tr><th>Serie</th><th>Innehåll</th><th>Hur den uppstår</th></tr>${SYS_SERIER.map(x=>`<tr><td><b>${x[0]}</b></td><td>${esc(x[1])}</td><td>${esc(x[2])}</td></tr>`).join('')}</table><div class="xs mut">Varje verifikation har datum, text, belopp, konton och hänvisning till underlaget (faktura-PDF, kvitto, lönespecifikation).</div>`)}
+ ${sec('3. Kontoplan (BAS) – konton i användning',`<table class="rws" style="font-size:11px"><tr><th>Konto</th><th>Benämning</th></tr>${kp.map(k=>`<tr><td>${esc(k)}</td><td>${esc((KTO.find(x=>kto(x[0])===k)||[])[1]||basName(k)||'')}</td></tr>`).join('')}</table>`)}
+ ${sec('4. Flöden: affärshändelse → verifikation',`<ul class="sm" style="margin:4px 0 0 18px;line-height:1.55"><li><b>Faktura</b>: kundfordran mot försäljning och utgående moms (omvänd byggmoms: utan moms, konto ${esc(kto('kOmv'))}). ROT: delad fordran (${esc(kto('kRot'))}).</li><li><b>Betalning</b>: bank mot kundfordran när fakturan markeras betald (bankavstämning mot kontoutdrag).</li><li><b>Utgift</b>: kostnadskonto och ingående moms mot bank, leverantörsskuld eller eget utlägg. Underlaget fotograferas och kopplas till verifikationen.</li><li><b>Lön</b>: lönespecifikation ger verifikat för lön, skatteavdrag och arbetsgivaravgifter; underlag för arbetsgivardeklaration.</li><li><b>Moms</b>: momsrapport per period ur verifikationerna; deklareras i Skatteverkets e-tjänst.</li></ul>`)}
+ ${sec('5. Behandlingshistorik och rättelser',`<div class="sm" style="line-height:1.55">Alla ändringar loggas i en ändringslogg med tid, typ och kedjad kontrollsumma (${(S.meta.audit||[]).length} poster hittills). ${ldLive()?`Skarp drift sedan ${esc(LDG.live||s.skarpFran)}: fakturor, utgifter, verifikat, lönespecar och F-gasjournal förseglas i ett låst register med SHA-256-kedja; raderade eller ändrade poster återställs och kopior läggs i Drive.`:'Skarp drift är ännu inte startad (testläge).'} Bokförda poster raderas inte – fel rättas med kreditfaktura, makulering eller ny verifikation som hänvisar till den felaktiga.</div>`)}
+ ${sec('6. Arkivering',`<div class="sm" style="line-height:1.55">Räkenskapsinformation sparas i 7 år efter räkenskapsårets utgång (bokföringslagen 7 kap.), F-gasdokument i minst 5 år. PDF:er, kvitton och foton sparas i Google Drive: Klimatfokus/Arkiv/år/kund/typ och _Företaget, med kontrollsummor per år. ${ldLive()?'Arkivfilerna låses som skrivskyddade.':''} En låst kopia kan dessutom hållas i Backblaze B2 (Arkivlås). Systemdokumentationen sparas i arkivet vid varje ny version av appen.</div>`)}
+ ${sec('7. Behörighet och säkerhet',`<div class="sm" style="line-height:1.55">En användare. ${typeof pinOn==='function'&&pinOn()?'PIN-lås är på.':'PIN-lås är av.'} ${s.encOn?'Synk och backup krypteras.':'Synk och backup är inte krypterade.'} Inloggning till Google Drive med företagets konto. Backup tas regelbundet${S.meta.lastBackup?' (senast '+esc(S.meta.lastBackup)+')':''}.</div>`)}
+ ${docFoot()}</div>`}
+async function sysdokSave(){if(!tokOK())return toast('Logga in på Drive först','bad');
+ const html=sysdokSheet(),r=await pdfFromHtml(html,{title:'Systemdokumentation',author:S.settings.foretag,subject:'Bokföringssystem',ref:'Systemdokumentation '+APPV});
+ const y=ynow(),dir=await gdPath([ARK,y,ARK_FTG,'Bokföring']),name=`Systemdokumentation_${today()}_v${String(APPV).replace(/[^0-9.]/g,'')}.pdf`,res=await gdPutBin(dir,name,r.bytes,'application/pdf');
+ if(ldLive()){try{await arkLockFile(res.id,arkUntil('Systemdokumentation',y))}catch(e){}}
+ S.meta.sysdok={datum:today(),appv:APPV,id:res.id};auditAdd('Bokföring',`Systemdokumentation sparad i arkivet (${name})`);save();render();toast('Systemdokumentationen är sparad i Arkiv/'+y+'/_Företaget/Bokföring','ok')}
+function sysdokBanner(steps){if(!ldLive())return;const d=S.meta.sysdok;if(d&&d.appv===APPV)return;
+ steps.push({c:'warn',t:d?'Ny appversion – spara systemdokumentationen igen':'Spara systemdokumentationen',d:'Bokföringslagen kräver en beskrivning av bokföringssystemet. Appen skriver den åt dig och lägger den i arkivet.',b:['Öppna','sysdokOpen']})}
+Object.assign(ACT,{
+ sysdokOpen(){openModal({title:'Systemdokumentation',wide:true,cls:'a4w',kind:'sysdok',body:()=>`<div class="row" style="margin-bottom:10px;gap:8px;align-items:end">${sel('Huvudbokföringen förs i','bokHuvud',S.settings.bokHuvud||'appen',[['appen','Klimatfokus (denna app)'],['Fortnox','Fortnox'],['annat program','Annat program']],{a:'data-s',r:1})}</div>${sysdokSheet()}`,
+  foot:()=>`<button class="btn" data-act="close">Stäng</button><button class="btn" data-act="print">🖨 Skriv ut / PDF</button><button class="btn pri" data-act="sysdokSave" ${tokOK()?'':'disabled'}>☁ Spara i arkivet</button>`})},
+ async sysdokSave(){try{await sysdokSave();closeModal()}catch(e){toast(e.message,'bad')}}
+});
 /* ===== AG. Köldmediepris per gas: inköpspris × faktor + miljöavgift (återtagningsavgift) ===== */
 const GAS_LIST=['R32','R410A','R134a','R407C','R404A','R507A','R448A','R449A','R452A','R454B','R513A','R1234yf','R290','R744'];
 function gasPris(g){const s=S.settings,ink=+((s.gasInk||{})[g])||0;if(ink>0)return Math.round(ink*(+s.gasFaktor||2)+(+s.gasMiljo||0));return +s.gaspris||0}
