@@ -1466,7 +1466,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='7.0';
+const APPV='7.0.1';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -2550,14 +2550,15 @@ function jobBlock(j,extra){const c=custById(j.kundId),col=jColor(j.typ),done=j.s
 function kalView(){const mon=kalWeek(),days=[...Array(7)].map((_,i)=>addDays(mon,i)),sun=days[6],t=today(),jobs=kalJobs(mon,sun);
  let h0=KAL.h0,h1=KAL.h1;jobs.forEach(j=>{const s=tmin(j.tid);if(s!=null){h0=Math.min(h0,Math.floor(s/60));h1=Math.max(h1,Math.ceil((s+(+j.langd||2)*60)/60))}});h1=Math.min(24,h1);const H=KAL.H,hrs=[...Array(h1-h0)].map((_,i)=>h0+i);
  const m1=new Date(mon+'T12:00:00'),m2=new Date(sun+'T12:00:00');
- const title=`Vecka ${isoWeek(mon)} · ${m1.getDate()} ${m1.toLocaleDateString('sv-SE',{month:'short'})} – ${m2.getDate()} ${m2.toLocaleDateString('sv-SE',{month:'short'})} ${m2.getFullYear()}`;
+ const title=`Vecka ${isoWeek(mon)}`,sub=`${m1.getDate()} ${m1.toLocaleDateString('sv-SE',{month:'short'}).replace('.','')} – ${m2.getDate()} ${m2.toLocaleDateString('sv-SE',{month:'short'}).replace('.','')} ${m2.getFullYear()}`;
  const col=(d)=>{const js=jobs.filter(j=>j.datum===d&&tmin(j.tid)!=null).map(j=>({j,s:tmin(j.tid),e:tmin(j.tid)+(+j.langd||2)*60}));kalLanes(js);
   return js.map(e=>jobBlock(e.j,`position:absolute;top:${(e.s/60-h0)*H}px;height:${Math.max(22,(e.e-e.s)/60*H-2)}px;left:calc(${e.lane/e.n*100}% + 1px);width:calc(${100/e.n}% - 3px)`)).join('')};
  const dues=[];S.customers.forEach(c=>(c.aggregat||[]).forEach(a=>{const k=kontroll(a);if(k.nasta&&k.nasta>=mon&&k.nasta<=sun)dues.push({c,a,n:k.nasta})}));
  const ags=days.map(d=>{const l=jobs.filter(j=>j.datum===d).sort((a,b)=>(a.tid||'99').localeCompare(b.tid||'99'));
-  return`<div class="kag ${d===t?'today':''}"><div class="row"><b class="sp">${esc(dayName(d,{weekday:'long'}))} ${+d.slice(8)}/${+d.slice(5,7)}</b><button class="btn sm" data-act="kalNew" data-d="${d}">+</button></div>${l.map(j=>jobBlock(j)).join('')||'<div class="xs mut">Inget planerat</div>'}</div>`}).join('');
- return`<div class="wrap"><div class="row kalbar"><button class="btn" data-act="kalNav" data-n="-1">←</button><button class="btn" data-act="kalNav" data-n="0">Idag</button><button class="btn" data-act="kalNav" data-n="1">→</button><b class="sp" style="font-size:16px">${esc(title)}</b>
-  <button class="btn" data-act="icsWeek">⬇ Kalenderfil (.ics)</button><button class="btn" data-act="jobView" data-id="lista">☰ Lista</button><button class="btn pri" data-act="newJob">+ Nytt jobb</button></div>
+  if(!l.length)return`<div class="kag ${d===t?'today':''}" style="padding:6px 12px;display:flex;align-items:center;gap:8px;min-height:0"><span class="sm sp ${d===t?'':'mut'}">${d===t?'<b>Idag</b> · ':''}${esc(dayName(d,{weekday:'short'}))} ${+d.slice(8)}/${+d.slice(5,7)}</span><span class="xs mut">ledigt</span><button class="btn sm" style="padding:2px 10px;min-height:28px" data-act="kalNew" data-d="${d}" aria-label="Nytt jobb">+</button></div>`;
+  return`<div class="kag ${d===t?'today':''}"><div class="row"><b class="sp">${d===t?'Idag · ':''}${esc(dayName(d,{weekday:'long'}))} ${+d.slice(8)}/${+d.slice(5,7)}</b><button class="btn sm" data-act="kalNew" data-d="${d}">+</button></div>${l.map(j=>jobBlock(j)).join('')}</div>`}).join('');
+ return`<div class="wrap"><div class="kalbar"><div class="row" style="flex-wrap:nowrap;align-items:center;gap:8px"><button class="btn sm" style="flex:0 0 auto;width:48px" data-act="kalNav" data-n="-1" aria-label="Förra veckan">←</button><div class="sp" style="text-align:center;min-width:0"><div class="b" style="font-size:16px">${esc(title)}</div><div class="xs mut">${esc(sub)}</div></div><button class="btn sm" style="flex:0 0 auto;width:48px" data-act="kalNav" data-n="1" aria-label="Nästa vecka">→</button></div>
+  <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center"><button class="btn sm" style="flex:0 0 auto;white-space:nowrap" data-act="kalNav" data-n="0">Idag</button><button class="btn sm" style="flex:0 0 auto;white-space:nowrap" data-act="jobView" data-id="lista">☰ Lista</button><button class="btn sm" style="flex:0 0 auto;white-space:nowrap" data-act="icsWeek" title="Ladda ner veckan som kalenderfil (.ics)">⬇ .ics</button><span class="sp"></span><button class="btn pri" style="flex:0 0 auto;white-space:nowrap" data-act="newJob">+ Nytt jobb</button></div></div>
   <div class="card kal-grid" style="padding:0;overflow:auto"><div class="kgrid" style="--H:${H}px">
    <div class="khead"></div>${days.map(d=>`<div class="khead ${d===t?'today':''}">${esc(dayName(d))} <b>${+d.slice(8)}</b></div>`).join('')}
    <div class="ktime" style="height:${hrs.length*H}px">${hrs.map(h=>`<div style="height:${H}px">${String(h).padStart(2,'0')}</div>`).join('')}</div>
