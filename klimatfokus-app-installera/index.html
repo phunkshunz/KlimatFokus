@@ -1460,7 +1460,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='6.5';
+const APPV='6.6';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -1712,10 +1712,10 @@ const isTj=r=>!!r.arb||r.u==='tim'||TJ_RX.test(r.t);
 const cents=x=>Math.round(x*100);
 const money=c=>(c/100).toFixed(2);
 const ymd=iso=>String(iso).replace(/-/g,'');
-const sieYears=()=>{const y=[...new Set([...S.fakturor.map(f=>f.datum.slice(0,4)),...(S.utgifter||[]).map(u=>String(u.datum).slice(0,4)),...(S.verifikat||[]).map(v=>String(v.datum).slice(0,4))])].sort().reverse();return y.length?y:[String(new Date().getFullYear())]};
+const sieYears=()=>{const ib=S.settings.ib&&S.settings.ib.ar,y=[...new Set([...S.fakturor.map(f=>rakKey(f.datum)),...(S.utgifter||[]).filter(u=>u.datum).map(u=>rakKey(u.datum)),...(S.verifikat||[]).filter(v=>v.datum).map(v=>rakKey(v.datum)),...(ib?[ib]:[])])].filter(k=>!ib||k>=ib).sort().reverse();return y.length?y:[ynow()]};
 
 function sieBuild(d){
- const ar=String(d.ar),inY=x=>x&&String(x).slice(0,4)===ar,V=[],problems=[];
+ const ar=String(d.ar),inY=x=>x&&rakKey(x)===ar,V=[],problems=[];
  const add=(serie,datum,text,L,fix,src)=>{L=L.filter(l=>l[1]!==0);if(!L.length)return;const sum=L.reduce((a,l)=>a+l[1],0);
   if(sum!==0){if(Math.abs(sum)<=100)L.push([kto('kAvr'),-sum]);else problems.push(`Verifikat "${text}" balanserar inte (${money(sum)} kr)`)}
   V.push({serie,datum,text,L,fix,src})};
@@ -1740,7 +1740,7 @@ function toCP437(str){const norm=String(str).replace(/[–—]/g,'-').replace(/[
  const out=[];for(const ch of norm){const c=ch.charCodeAt(0);if(c<128)out.push(c);else{const i=CP437.indexOf(ch);out.push(i>=0?0x80+i:63)}}return new Uint8Array(out)}
 const qs=s=>'"'+String(s||'').replace(/"/g,"'").replace(/[\r\n]+/g,' ')+'"';
 function sieText(d){const r=sieBuild(d),s=S.settings,L=[];
- L.push('#FLAGGA 0','#PROGRAM "Klimatfokus" '+APPV,'#FORMAT PC8','#GEN '+ymd(today()),'#SIETYP 4','#ORGNR '+fmtOrg(s.orgnr),'#FNAMN '+qs(s.foretag),`#RAR 0 ${r.ar}0101 ${r.ar}1231`,'#VALUTA SEK','#KPTYP BAS2014');
+ L.push('#FLAGGA 0','#PROGRAM "Klimatfokus" '+APPV,'#FORMAT PC8','#GEN '+ymd(today()),'#SIETYP 4','#ORGNR '+fmtOrg(s.orgnr),'#FNAMN '+qs(s.foretag),`#RAR 0 ${ymd(rakRange(r.ar).fr)} ${ymd(rakRange(r.ar).til)}`,'#VALUTA SEK','#KPTYP BAS2014');
  const used=new Set();r.V.forEach(v=>v.L.forEach(l=>used.add(l[0])));
  const names={};KTO.forEach(k=>{if(!names[kto(k[0])])names[kto(k[0])]=k[1]});
  const BL=bokSieBalances(r.ar);BL.forEach(l=>used.add(l.split(' ')[2]));[...used].sort().forEach(a=>L.push(`#KONTO ${a} ${qs(names[a]||basName(a)||'Konto '+a)}`));BL.forEach(l=>L.push(l));
@@ -1748,9 +1748,9 @@ function sieText(d){const r=sieBuild(d),s=S.settings,L=[];
  return{text:L.join('\r\n')+'\r\n',r}}
 function csvInvoices(ar){const qq=v=>'"'+String(v??'').replace(/"/g,'""')+'"',n=x=>String(x).replace('.',',');
  const h=['Fakturanummer','Typ','Datum','Förfallodatum','Krediterar','Kund','Org/personnr','Netto','Moms','Brutto','ROT-avdrag','Att betala','Betald/återbetald','Status','ROT-status'];
- const rows=S.fakturor.filter(f=>f.datum.slice(0,4)===String(ar)).sort((a,b)=>a.datum.localeCompare(b.datum)||a.nummer.localeCompare(b.nummer)).map(f=>[f.nummer,f.typ==='kredit'?'Kredit':'Faktura',f.datum,f.typ==='kredit'?'':f.forfaller,f.krediterar||'',f.kund.namn,f.kund.orgnr||'',n(f.calc.netto.toFixed(2)),n(f.calc.moms.toFixed(2)),n(f.calc.brutto.toFixed(2)),n((f.calc.rot||0).toFixed(2)),n(f.calc.att.toFixed(2)),f.betald||'',fStatus(f),f.rotStatus||'']);
+ const rows=S.fakturor.filter(f=>rakKey(f.datum)===String(ar)).sort((a,b)=>a.datum.localeCompare(b.datum)||a.nummer.localeCompare(b.nummer)).map(f=>[f.nummer,f.typ==='kredit'?'Kredit':'Faktura',f.datum,f.typ==='kredit'?'':f.forfaller,f.krediterar||'',f.kund.namn,f.kund.orgnr||'',n(f.calc.netto.toFixed(2)),n(f.calc.moms.toFixed(2)),n(f.calc.brutto.toFixed(2)),n((f.calc.rot||0).toFixed(2)),n(f.calc.att.toFixed(2)),f.betald||'',fStatus(f),f.rotStatus||'']);
  return'﻿'+h.join(';')+'\r\n'+rows.map(r=>r.map(qq).join(';')).join('\r\n')}
-function momsTable(ar){const m={};S.fakturor.filter(f=>f.datum.slice(0,4)===String(ar)).forEach(f=>{const k=f.datum.slice(0,7);m[k]=m[k]||{n:0,mo:0,b:0};m[k].n+=f.calc.netto;m[k].mo+=f.calc.moms;m[k].b+=f.calc.brutto});
+function momsTable(ar){const m={};S.fakturor.filter(f=>rakKey(f.datum)===String(ar)).forEach(f=>{const k=f.datum.slice(0,7);m[k]=m[k]||{n:0,mo:0,b:0};m[k].n+=f.calc.netto;m[k].mo+=f.calc.moms;m[k].b+=f.calc.brutto});
  const ks=Object.keys(m).sort(),tot=ks.reduce((a,k)=>({n:a.n+m[k].n,mo:a.mo+m[k].mo}),{n:0,mo:0});
  return{ks,m,tot}}
 
@@ -1759,7 +1759,7 @@ function sieOpen(){const ys=sieYears();
   body(){const d=this.draft,r=sieBuild(d),mt=momsTable(d.ar);
    const byS={};r.V.forEach(v=>{byS[v.serie]=(byS[v.serie]||0)+1});
    return`<div class="step info"><div>ℹ️</div><div class="sm">Skapar en SIE4-fil (.se) med verifikat för fakturor, kreditfakturor, inbetalningar och ROT-utbetalningar enligt faktureringsmetoden. Kontrollera kontoplanen under Inställningar → Bokföring och låt revisorn titta på en första fil innan du importerar på riktigt.</div></div>
-   <div class="grid g3" style="margin-top:12px">${sel('Räkenskapsår','ar',d.ar,ys,{r:1})}${inp('Serie fakturor','serieF',d.serieF,{r:1})}${inp('Serie betalningar','serieB',d.serieB,{r:1})}</div>
+   <div class="grid g3" style="margin-top:12px">${sel('Räkenskapsår','ar',d.ar,rakOpts(ys),{r:1})}${inp('Serie fakturor','serieF',d.serieF,{r:1})}${inp('Serie betalningar','serieB',d.serieB,{r:1})}</div>
    ${chk('Ta med inbetalningar, återbetalningar och ROT-utbetalningar','bet',d.bet,{r:1})}
    <div class="card" style="margin-top:12px;padding:12px"><div class="b">${r.V.length} verifikat ${Object.keys(byS).map(k=>`· serie ${esc(k)}: ${byS[k]}`).join(' ')}</div>
     ${r.problems.length?`<div class="step bad" style="margin-top:8px"><div>⚠️</div><div class="sm">${r.problems.map(esc).join('<br>')}</div></div>`:`<div class="sm" style="color:var(--ok);margin-top:4px">✓ Alla verifikat balanserar (debet = kredit).</div>`}
@@ -1769,7 +1769,7 @@ function sieOpen(){const ys=sieYears();
   foot(){const r=sieBuild(this.draft);return`<button class="btn" data-act="close">Stäng</button><button class="btn" data-act="sieCsv">⬇ Fakturaunderlag (CSV)</button><button class="btn pri" data-act="sieDl" ${r.V.length&&!r.problems.length?'':'disabled'}>⬇ SIE4-fil (.se)</button>`}})}
 function sieCard(){return`<div class="card"><h3>Bokföring & revisor</h3><div class="sm mut" style="margin-bottom:10px">Konton används när du exporterar SIE-filen. Standardvärdena följer BAS-kontoplanen – ändra om din redovisningskonsult använder andra konton.</div>
  <div class="grid g3">${KTO.map(k=>inp(k[1],k[0],S.settings[k[0]]||k[2],{a:'data-s'})).join('')}</div>
- <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn pri" data-act="pkgOpen">📦 Paket till redovisningskonsult</button><button class="btn" data-act="sieOpen">⬇ Exportera till revisor / Fortnox…</button></div></div>`}
+ ${ibSummary()}<div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="ibOpen">📒 Räkenskapsår & ingående balanser</button><button class="btn pri" data-act="pkgOpen">📦 Paket till redovisningskonsult</button><button class="btn" data-act="sieOpen">⬇ Exportera till revisor / Fortnox…</button></div></div>`}
 function dlFile(name,data,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 Object.assign(ACT,{
  sieOpen(){sieOpen()},
@@ -2377,7 +2377,7 @@ function zipStore(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;c
  let cs=0;cen.forEach(x=>cs+=x.length);const e=[];w32(e,0x06054b50);w16(e,0);w16(e,0);w16(e,files.length);w16(e,files.length);w32(e,cs);w32(e,off);w16(e,0);
  return new Blob([...parts,...cen,new Uint8Array(e)],{type:'application/zip'})}
 const invHtml=f=>{const css=[...document.querySelectorAll('style')].map(s=>s.textContent).join('\n');return`<!doctype html><html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(f.typ==='kredit'?'Kreditfaktura ':'Faktura ')}${esc(f.nummer)}</title><style>${css}\nbody{background:#fff;margin:0;padding:12px}.sheet{margin:0 auto}</style></head><body>${sheetHTML(f)}</body></html>`};
-async function archiveBuild(ar){const inY=x=>ar==='alla'||String(x||'').slice(0,4)===String(ar),F=[],enc=new TextEncoder();
+async function archiveBuild(ar){const inY=x=>ar==='alla'||(x&&rakKey(x)===String(ar)),F=[],enc=new TextEncoder();
  const invs=S.fakturor.filter(f=>inY(f.datum)).sort((a,b)=>a.nummer.localeCompare(b.nummer));
  invs.forEach(f=>F.push({name:`fakturor/${f.nummer}${f.typ==='kredit'?'-kredit':''}.html`,data:invHtml(f)}));
  const yrs=ar==='alla'?[...new Set(S.fakturor.map(f=>String(f.datum).slice(0,4)))].sort():[String(ar)];
@@ -2667,9 +2667,15 @@ const SATT=[['bank','Betalt från företagskontot'],['kort','Betalt med företag
 const MOMSP=[[25,'25 %'],[12,'12 %'],[6,'6 %'],[0,'0 % / momsfritt']];
 const centsOf=x=>Math.round((+x||0)*100+((+x||0)<0?-1e-9:1e-9));
 function utgCalc(u){const B=centsOf(u.brutto);if(u.omv)return{B,m:0,N:B,om:Math.round(B*0.25)};const p=+u.momsPct||0,m=p?Math.round(B*p/(100+p)):0;return{B,m,N:B-m}}
-const ynow=()=>String(new Date().getFullYear());
+/* Räkenskapsår: S.settings.rakStart = 'MM-DD' (standard 01-01). Ett år betecknas med startåret, t.ex. '2025' = 2025-05-01–2026-04-30 */
+const rakStart=()=>{const v=String((S.settings&&S.settings.rakStart)||'01-01');return/^\d\d-01$/.test(v)?v:'01-01'};
+const rakKey=d=>{d=String(d||today()).slice(0,10);const y=+d.slice(0,4);return String(d.slice(5,10)>=rakStart()?y:y-1)};
+function rakRange(k){const st=rakStart(),fr=`${k}-${st}`;if(st==='01-01')return{fr,til:`${k}-12-31`};return{fr,til:addDays(`${+k+1}-${st}`,-1)}}
+const rakLabel=k=>rakStart()==='01-01'?String(k):`${k}/${String(+k+1).slice(2)}`;
+const rakOpts=ys=>ys.map(y=>[y,rakLabel(y)]);
+const ynow=()=>rakKey(today());
 const bokPad=n=>String(n).padStart(4,'0');
-function bokNext(serie,datum){const y=String(datum||today()).slice(0,4),key=serie+y,pre=serie+y+'-';
+function bokNext(serie,datum){const y=rakKey(datum||today()),key=serie+y,pre=serie+y+'-';
  const list=[...(S.utgifter||[]).flatMap(u=>[u.vnr,u.betVnr]),...(S.verifikat||[]).map(v=>v.vnr)].filter(Boolean);
  let mx=+S.meta.seq[key]||0;list.forEach(v=>{if(String(v).startsWith(pre))mx=Math.max(mx,+String(v).slice(pre.length)||0)});
  S.meta.seq[key]=mx+1;return pre+bokPad(mx+1)}
@@ -2691,8 +2697,9 @@ function bokYears(){return sieYears().slice().sort()}
 function bokVer(ar){return sieBuild({...BOK_D,ar:String(ar)})}
 function bokSums(ar){const r=bokVer(ar),s={};r.V.forEach(v=>v.L.forEach(l=>{s[l[0]]=(s[l[0]]||0)+l[1]}));return{s,V:r.V,problems:r.problems}}
 function bokBalances(ar){ // IB (ack. tidigare år), rörelse och UB per konto
- const prev={},cur=bokSums(ar);let prevRes=0;
- bokYears().filter(y=>y<String(ar)).forEach(y=>{const q=bokSums(y).s;Object.keys(q).forEach(k=>{if(accKlass(k)==='bal')prev[k]=(prev[k]||0)+q[k];else prevRes+=q[k]})});
+ const prev={},cur=bokSums(ar);let prevRes=0;const IB=S.settings.ib,ibAr=IB&&IB.ar&&(IB.rader||[]).length?String(IB.ar):'';
+ if(ibAr&&ibAr<=String(ar))(IB.rader||[]).forEach(([k,v])=>{k=String(k);prev[k]=(prev[k]||0)+(+v||0)});
+ bokYears().filter(y=>y<String(ar)&&(!ibAr||y>=ibAr)).forEach(y=>{const q=bokSums(y).s;Object.keys(q).forEach(k=>{if(accKlass(k)==='bal')prev[k]=(prev[k]||0)+q[k];else prevRes+=q[k]})});
  if(prevRes)prev['2091']=(prev['2091']||0)+prevRes;
  const ks=new Set([...Object.keys(prev),...Object.keys(cur.s)]),out={};
  ks.forEach(k=>{const ib=accKlass(k)==='bal'?(prev[k]||0):0,mv=cur.s[k]||0;out[k]={ib,mv,ub:ib+mv}});
@@ -2712,13 +2719,13 @@ function bokBalans(ar){const b=bokBalances(ar),R=bokResultat(ar);
  return{T,S2,prev,res:R.res,tillg,tot:skuld+prev+R.res,diff:tillg-(skuld+prev+R.res)}}
 function repRows(rows){return rows.map(r=>`<tr><td>${esc(r.k)}</td><td>${esc(r.namn)}</td><td class="right">${mny(r.v)}</td></tr>`).join('')}
 function resultatHtml(ar){const R=bokResultat(ar);
- return`<div class="sheet">${docHead('Resultaträkning '+ar,[['Företag',S.settings.foretag],['Org.nr',fmtOrg(S.settings.orgnr)],['Period',`${ar}-01-01 – ${ar}-12-31`],['Metod','Faktureringsmetoden']])}
+ return`<div class="sheet">${docHead('Resultaträkning '+rakLabel(ar),[['Företag',S.settings.foretag],['Org.nr',fmtOrg(S.settings.orgnr)],['Period',`${rakRange(ar).fr} – ${rakRange(ar).til}`],['Metod','Faktureringsmetoden']])}
  <table class="rws"><tr><th>Konto</th><th>Benämning</th><th class="right">Belopp kr</th></tr>
  ${R.g.map(x=>`<tr><td colspan="3"><b>${esc(x.n)}</b></td></tr>${repRows(x.rows)||'<tr><td></td><td class="mut">—</td><td></td></tr>'}<tr><td></td><td><i>Summa ${esc(x.n.toLowerCase())}</i></td><td class="right"><b>${mny(x.sum)}</b></td></tr>`).join('')}
  <tr><td colspan="2"><b>RESULTAT FÖRE SKATT</b></td><td class="right"><b>${mny(R.res)}</b></td></tr></table>
  <div class="box">Sammanställt ur bokföringen i appen. Ej reviderat. Bolagsskatt, bokslutsdispositioner och periodiseringar ingår inte (bokslut görs tillsammans med revisor/redovisningskonsult).</div>${docFoot()}</div>`}
 function balansHtml(ar){const B=bokBalans(ar);
- return`<div class="sheet">${docHead('Balansräkning '+ar+'-12-31',[['Företag',S.settings.foretag],['Org.nr',fmtOrg(S.settings.orgnr)]])}
+ return`<div class="sheet">${docHead('Balansräkning '+rakRange(ar).til,[['Företag',S.settings.foretag],['Org.nr',fmtOrg(S.settings.orgnr)]])}
  <table class="rws"><tr><th>Konto</th><th>Benämning</th><th class="right">Belopp kr</th></tr>
  <tr><td colspan="3"><b>TILLGÅNGAR</b></td></tr>${repRows(B.T)||'<tr><td></td><td class="mut">—</td><td></td></tr>'}<tr><td></td><td><b>Summa tillgångar</b></td><td class="right"><b>${mny(B.tillg)}</b></td></tr>
  <tr><td colspan="3"><b>EGET KAPITAL OCH SKULDER</b></td></tr>${repRows(B.S2)}
@@ -2726,11 +2733,11 @@ function balansHtml(ar){const B=bokBalans(ar);
  <tr><td></td><td>Årets resultat</td><td class="right">${mny(B.res)}</td></tr>
  <tr><td></td><td><b>Summa eget kapital och skulder</b></td><td class="right"><b>${mny(B.tot)}</b></td></tr></table>
  ${Math.abs(B.diff)>1?`<div class="box" style="border-color:#c33">⚠ Balansen går inte ihop (differens ${mny(B.diff)} kr). Kontrollera manuella verifikat.</div>`:''}
- <div class="box">Ingående balanser och bokslutsposter (t.ex. skatteskuld, avskrivningar, periodiseringar) görs i bokslutet. Tidigare års resultat visas här som balanserat resultat tills årsbokslut är gjort.</div>${docFoot()}</div>`}
+ <div class="box">${S.settings.ib&&S.settings.ib.ar?`Ingående balanser från ${esc(S.settings.ib.kalla||'manuell inmatning')} (räkenskapsår ${esc(rakLabel(S.settings.ib.ar))}). `:'Ingående balanser saknas – lägg in dem under Inställningar → Bokföring & revisor. '}Bokslutsposter (skatteskuld, avskrivningar, periodiseringar) görs i bokslutet. Tidigare års resultat visas som balanserat resultat tills årsbokslut är gjort.</div>${docFoot()}</div>`}
 
 /* ----- Moms ----- */
 function momsPerioder(ar,typ){const y=String(ar);if(typ==='manad')return Array.from({length:12},(_,i)=>{const m=String(i+1).padStart(2,'0'),e=new Date(+y,i+1,0).getDate();return{id:`${y}-${m}`,namn:`${y}-${m}`,fr:`${y}-${m}-01`,til:`${y}-${m}-${String(e).padStart(2,'0')}`}});
- if(typ==='ar')return[{id:y,namn:'Helår '+y,fr:y+'-01-01',til:y+'-12-31'}];
+ if(typ==='ar'){const R=rakRange(y);return[{id:y,namn:'Helår '+rakLabel(y),fr:R.fr,til:R.til}]}
  return[['Q1','01-01','03-31'],['Q2','04-01','06-30'],['Q3','07-01','09-30'],['Q4','10-01','12-31']].map(([q,a,z])=>({id:y+'-'+q,namn:`${y} ${q}`,fr:`${y}-${a}`,til:`${y}-${z}`}))}
 function momsCalc(per,V){const s={},skip=new Set((S.verifikat||[]).filter(x=>x.momsper).map(x=>x.id));V.forEach(v=>{if(v.datum<per.fr||v.datum>per.til)return;if(v.src&&v.src.t==='m'&&skip.has(v.src.id))return;v.L.forEach(l=>{s[l[0]]=(s[l[0]]||0)+l[1]})});
  const omvSum=t=>(S.utgifter||[]).filter(u=>!u.void&&u.omv===t&&u.datum>=per.fr&&u.datum<=per.til).reduce((a,u)=>a+utgCalc(u).N,0);
@@ -2762,7 +2769,7 @@ function huvudbokCsv(ar){const L=['Konto;Benämning;Datum;Verifikat;Text;Debet;K
 function verlistaCsv(ar){const V=bokVer(ar).V,L=['Verifikat;Datum;Text;Konto;Benämning;Debet;Kredit'],f=c=>String(c/100).replace('.',',');
  V.forEach(v=>v.L.forEach(l=>L.push([v.serie+v.nr,v.datum,v.text,l[0],basName(l[0]),l[1]>0?f(l[1]):'',l[1]<0?f(-l[1]):''].map(csvCell).join(';'))));return'﻿'+L.join('\r\n')+'\r\n'}
 function utgifterCsv(ar){const L=['Verifikat;Datum;Leverantör;Beskrivning;Konto;Brutto;Moms %;Moms;Netto;Betalsätt;Förfaller;Betalad;Kvitto;Makulerad'],f=c=>String(c/100).replace('.',',');
- (S.utgifter||[]).filter(u=>String(u.datum).slice(0,4)===String(ar)).sort((a,b)=>a.datum.localeCompare(b.datum)||a.vnr.localeCompare(b.vnr)).forEach(u=>{const c=utgCalc(u);L.push([u.vnr,u.datum,u.lev,u.text,u.konto,f(c.B),u.momsPct,f(c.m),f(c.N),(SATT.find(s=>s[0]===u.satt)||[])[1]||u.satt,u.forfaller||'',u.betalat||'',u.bild?u.bild.sha.slice(0,12):'saknas',u.void||''].map(csvCell).join(';'))});return'﻿'+L.join('\r\n')+'\r\n'}
+ (S.utgifter||[]).filter(u=>u.datum&&rakKey(u.datum)===String(ar)).sort((a,b)=>a.datum.localeCompare(b.datum)||a.vnr.localeCompare(b.vnr)).forEach(u=>{const c=utgCalc(u);L.push([u.vnr,u.datum,u.lev,u.text,u.konto,f(c.B),u.momsPct,f(c.m),f(c.N),(SATT.find(s=>s[0]===u.satt)||[])[1]||u.satt,u.forfaller||'',u.betalat||'',u.bild?u.bild.sha.slice(0,12):'saknas',u.void||''].map(csvCell).join(';'))});return'﻿'+L.join('\r\n')+'\r\n'}
 
 
 /* ===== v_ekonomi: fliken Ekonomi – utgifter med kvitto, verifikat, moms, rapporter, huvudbok ===== */
@@ -2774,7 +2781,7 @@ const levOpen=u=>!u.void&&u.satt==='lev'&&!u.betalat;
 function vEkonomi(){const U=ekUi(),ar=U.ekAr;let body='';
  try{body=({oversikt:ekOversikt,utgifter:ekUtgifter,verifikat:ekVerifikat,moms:ekMoms,rapporter:ekRapporter,huvudbok:ekHuvudbok})[U.ek](ar)}catch(e){body=`<div class="card"><div class="step bad"><div>⛔</div><div class="sm">Kunde inte räkna ut bokföringen: ${esc(e.message)}</div></div></div>`}
  return`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:6px">${EKT.map(([id,l])=>`<button class="btn sm ${U.ek===id?'pri':''}" data-act="ekTab" data-id="${id}">${l}</button>`).join('')}<span class="sp"></span>
-  <label class="fl" style="margin:0;min-width:96px"><select data-ek="ar" aria-label="Räkenskapsår">${optsH(ekYears(),ar)}</select></label></div>${body}</div>`}
+  <label class="fl" style="margin:0;min-width:96px"><select data-ek="ar" aria-label="Räkenskapsår">${optsH(rakOpts(ekYears()),ar)}</select></label></div>${body}</div>`}
 
 /* ----- Översikt ----- */
 function ekOversikt(ar){const R=bokResultat(ar),b=bokBalances(ar),a=k=>b.acc[k]?b.acc[k].ub:0,B=bokBalans(ar),s=S.settings;
@@ -2782,7 +2789,7 @@ function ekOversikt(ar){const R=bokResultat(ar),b=bokBalances(ar),a=k=>b.acc[k]?
  const warn=[];
  if(b.problems.length)warn.push(['bad','Verifikat som inte balanserar',b.problems.map(esc).join('<br>')]);
  if(Math.abs(B.diff)>1)warn.push(['bad','Balansräkningen går inte ihop',`Differens ${mny(B.diff)} kr – kontrollera manuella verifikat.`]);
- const nk=(S.utgifter||[]).filter(u=>kvRatt(u)&&String(u.datum).slice(0,4)===String(ar));
+ const nk=(S.utgifter||[]).filter(u=>kvRatt(u)&&u.datum&&rakKey(u.datum)===String(ar));
  if(nk.length)warn.push(['warn',`${nk.length} utgift${nk.length>1?'er':''} saknar kvitto`,'Bokföringslagen kräver att det finns ett underlag (verifikation) för varje affärshändelse. Fota eller ladda upp kvittot på utgiften.']);
  const lo=(S.utgifter||[]).filter(u=>levOpen(u)&&String(u.forfaller||'')<t);
  if(lo.length)warn.push(['bad',`${lo.length} leverantörsfaktura${lo.length>1?'or':''} har passerat förfallodagen`,lo.slice(0,5).map(u=>`${esc(u.lev)}: ${kr(u.brutto)} (förföll ${esc(u.forfaller)})`).join('<br>')]);
@@ -2798,7 +2805,7 @@ function ekOversikt(ar){const R=bokResultat(ar),b=bokBalances(ar),a=k=>b.acc[k]?
 
 /* ----- Utgifter ----- */
 function ekUtgifter(ar){const U=ekUi(),f=U.ekUf||'alla',t=today();
- let l=(S.utgifter||[]).filter(u=>String(u.datum).slice(0,4)===String(ar));
+ let l=(S.utgifter||[]).filter(u=>u.datum&&rakKey(u.datum)===String(ar));
  if(f==='obetalda')l=l.filter(levOpen);else if(f==='kvitto')l=l.filter(kvRatt);
  l=l.sort((a,b)=>b.datum.localeCompare(a.datum)||b.vnr.localeCompare(a.vnr));
  const tot=l.filter(u=>!u.void).reduce((s,u)=>s+utgCalc(u).B,0);
@@ -4113,7 +4120,7 @@ function ldPick(col,r){const o={};LD_COLS[col].imm.forEach(k=>{o[k]=r[k]});
  if(col==='gasLogg'){o.kg=+o.kg||0}
  return o}
 const ldImm=(col,r)=>sha256(ldCanon(ldPick(col,r)));
-const ldUntil=(col,r)=>{const y=+String(LD_COLS[col].dt(r)||today()).slice(0,4)||new Date().getFullYear();return(y+LD_RET)+'-12-31'};
+const ldUntil=(col,r)=>{const d=String(LD_COLS[col].dt(r)||today()).slice(0,10),t=rakRange(rakKey(/^\d{4}-\d\d-\d\d/.test(d)?d:today())).til;return(+t.slice(0,4)+LD_RET)+t.slice(4)};
 const ldEvHash=e=>sha256(ldCanon({dev:e.dev,i:e.i,ts:e.ts,t:e.t,col:e.col,id:e.id,ref:e.ref,until:e.until,imm:e.imm,rec:e.rec,why:e.why||'',prev:e.prev}));
 /* ----- IndexedDB (eget, bara tillägg) ----- */
 function ldOpen(){return new Promise((res,rej)=>{if(LDG.db)return res(LDG.db);let r;try{r=indexedDB.open('kf_ledger',1)}catch(e){return rej(e)}
@@ -4506,13 +4513,70 @@ function pkgOpen(){const ys=sieYears();
  openModal({title:'Paket till redovisningskonsult',wide:true,kind:'rev',draft:{ar:ys[0]},
   body(){const d=this.draft,k=revKoll(d.ar),ic={ok:'✅',warn:'⚠️',bad:'⛔',info:'ℹ️'};
    return`<div class="sm" style="margin-bottom:10px">Samlar SIE-fil (för import i Fortnox), verifikationslista, huvudbok, momsunderlag per period, fakturor och kvittobilder i en ZIP-fil. Skicka den till din redovisningskonsult.</div>
-   <div class="grid g3">${sel('Räkenskapsår','ar',d.ar,ys,{r:1})}</div>
+   <div class="grid g3">${sel('Räkenskapsår','ar',d.ar,rakOpts(ys),{r:1})}</div>
    <div class="card" style="margin-top:12px;padding:12px"><div class="b" style="margin-bottom:6px">Saknas innan du skickar?</div>${k.map(x=>`<div class="row" style="padding:5px 0;border-top:1px solid var(--line)"><span aria-hidden="true">${ic[x.s]}</span><div class="sp sm">${esc(x.t)}</div></div>`).join('')}</div>
    <div class="xs mut" style="margin-top:8px">Rött betyder att något saknas i bokföringen. Gult och blått är sådant konsulten bör känna till.</div>`},
   foot(){return`<button class="btn" data-act="close">Stäng</button><button class="btn pri" data-act="revDl">⬇ Skapa paket (ZIP)</button>`}})}
 Object.assign(ACT,{pkgOpen(){pkgOpen()},
  async revDl(){const ar=M.draft.ar;toast('Skapar paket…');try{const r=await revBuild(ar);dlFile(`underlag-redovisning-${ar}-${today()}.zip`,r.blob,'application/zip');toast(`Paket med ${r.n} filer nedladdat`,'ok')}catch(e){toast('Kunde inte skapa paketet: '+(e.message||e),'bad')}}});
 
+/* ===== AF. Räkenskapsår och ingående balanser (manuellt eller från SIE-fil från det gamla bokföringsprogrammet) ===== */
+const IB_STD=[['1930','Företagskonto / bank','T'],['1510','Kundfordringar','T'],['1630','Skattekonto','T'],['1910','Kassa','T'],
+ ['2081','Aktiekapital','S'],['2091','Balanserad vinst eller förlust','S'],['2099','Årets resultat','S'],['2440','Leverantörsskulder','S'],['2510','Skatteskulder','S'],['2650','Redovisningskonto för moms','S'],['2710','Personalskatt','S'],['2731','Avräkning lagstadgade sociala avgifter','S'],['2893','Skuld till aktieägare / närstående','S']];
+const RAK_MAN=['01-01','02-01','03-01','04-01','05-01','06-01','07-01','08-01','09-01','10-01','11-01','12-01'];
+const MAN_SV=['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+const rakMonthLabel=st=>{const m=+st.slice(0,2);return st==='01-01'?'Kalenderår (1 januari – 31 december)':`1 ${MAN_SV[m-1]} – ${new Date(2001,m-1,0).getDate()} ${MAN_SV[(m+10)%12]}`};
+function ibSummary(){const ib=S.settings.ib,st=rakStart();const sum=ib&&(ib.rader||[]).reduce((a,r)=>a+(+r[1]||0),0);
+ return`<div class="sm" style="margin-top:10px;line-height:1.6">Räkenskapsår: <b>${esc(rakMonthLabel(st))}</b><br>Ingående balanser: ${ib&&(ib.rader||[]).length?`<b>${ib.rader.length} konton</b> från ${esc(rakRange(ib.ar).fr)} (${esc(ib.kalla||'manuell inmatning')})${sum?` · <span style="color:var(--bad)">går inte jämnt ut (${mny(sum)} kr)</span>`:' · ✓ balanserar'}`:'<span style="color:var(--warn)">inte inlagda</span>'}</div>`}
+/* SIE (PC8/CP437) -> text */
+function sieDecode(u8){let utf='';try{utf=new TextDecoder('utf-8',{fatal:true}).decode(u8)}catch(e){utf=''}
+ if(utf&&/#FORMAT\s+UTF-?8/i.test(utf))return utf;let out='';for(const b of u8){out+=b<128?String.fromCharCode(b):(CP437[b-0x80]||'?')}return out}
+function sieParseIB(text){const L=text.split(/\r?\n/),R={rar:{},ib:{},ub:{},namn:{},orgnr:'',fnamn:''};
+ const tok=l=>{const t=[];l.replace(/"((?:[^"\\]|\\.)*)"|(\S+)/g,(m,q,w)=>{t.push(q!==undefined?q:w)});return t};
+ L.forEach(l=>{l=l.trim();if(!l.startsWith('#'))return;const t=tok(l),k=t[0].toUpperCase();
+  if(k==='#RAR')R.rar[t[1]]={fr:t[2],til:t[3]};else if(k==='#IB'&&t[1]==='0')R.ib[t[2]]=(R.ib[t[2]]||0)+cents(+String(t[3]).replace(',','.'));
+  else if(k==='#UB'&&t[1]==='0')R.ub[t[2]]=(R.ub[t[2]]||0)+cents(+String(t[3]).replace(',','.'));else if(k==='#KONTO')R.namn[t[1]]=t[2]||'';
+  else if(k==='#ORGNR')R.orgnr=t[1]||'';else if(k==='#FNAMN')R.fnamn=t[1]||''});
+ const r0=R.rar['0'];if(!r0||!/^\d{8}$/.test(r0.fr))throw new Error('Filen saknar räkenskapsår (#RAR) – är det en SIE-fil?');
+ const iso=x=>`${x.slice(0,4)}-${x.slice(4,6)}-${x.slice(6,8)}`,fr=iso(r0.fr),til=iso(r0.til),st=fr.slice(5,10);
+ const useUB=Object.keys(R.ub).length>0,src=useUB?R.ub:R.ib,start=useUB?addDays(til,1):fr;
+ const rader=Object.keys(src).filter(k=>+k>=1000&&+k<3000&&src[k]).sort().map(k=>[k,src[k]]);
+ return{rakStart:/^\d\d-01$/.test(st)?st:'01-01',start,rader,namn:R.namn,orgnr:R.orgnr,fnamn:R.fnamn,useUB,fr,til}}
+function ibOpen(){const ib=S.settings.ib||{},st=rakStart();
+ const rows={};IB_STD.forEach(([k])=>{rows[k]=''});(ib.rader||[]).forEach(([k,v])=>{rows[k]=(accSide(k)==='S'?-v:v)/100});
+ openModal({title:'Räkenskapsår & ingående balanser',wide:true,kind:'ib',draft:{rakStart:st,ar:ib.ar||ynow(),rows,kalla:ib.kalla||'',namn:{},extra:''},
+  body(){const d=this.draft,keys=Object.keys(d.rows).sort();let T=0,Sk=0;keys.forEach(k=>{const v=+String(d.rows[k]).replace(',','.').replace(/\s/g,'')||0;if(accSide(k)==='T')T+=v;else Sk+=v});const diff=Math.round((T-Sk)*100)/100;
+   const yrs=[...new Set([String(+ynow()-1),ynow(),String(+ynow()+1),d.ar])].sort();
+   const row=k=>`<tr><td>${esc(k)}</td><td>${esc(d.namn[k]||basName(k)||(IB_STD.find(x=>x[0]===k)||[])[1]||'Konto '+k)}</td><td><input data-ibk="${esc(k)}" inputmode="decimal" value="${esc(d.rows[k])}" style="width:130px;text-align:right"></td></tr>`;
+   return`<div class="step info"><div>ℹ️</div><div class="sm">Hämta siffrorna ur bolagets senaste <b>årsredovisning (balansräkningen)</b> eller läs in en <b>SIE-fil</b> från det gamla bokföringsprogrammet – då fylls allt i automatiskt. Låt revisorn eller din vän titta på siffrorna innan du startar skarp drift.</div></div>
+   <div class="grid g3" style="margin-top:10px">${sel('Räkenskapsår','rakStart',d.rakStart,RAK_MAN.map(m=>[m,rakMonthLabel(m)]),{r:1,w:'f2'})}${sel('Balanserna gäller från','ar',d.ar,yrs.map(y=>[y,rakRange2(d.rakStart,y).fr]),{r:1})}</div>
+   <div class="row" style="margin-top:8px"><button class="btn" data-act="ibSie">📥 Läs in SIE-fil…</button>${d.kalla?`<span class="xs mut">Källa: ${esc(d.kalla)}</span>`:''}</div>
+   <div class="grid g2" style="margin-top:10px;align-items:start">
+    <div><div class="b">Tillgångar (1xxx)</div><table class="rws" style="font-size:13px">${keys.filter(k=>accSide(k)==='T').map(row).join('')}</table></div>
+    <div><div class="b">Eget kapital och skulder (2xxx)</div><div class="xs mut">Skriv beloppen som de står i balansräkningen. En förlust skrivs med minus.</div><table class="rws" style="font-size:13px">${keys.filter(k=>accSide(k)==='S').map(row).join('')}</table></div></div>
+   <div class="row" style="margin-top:8px;gap:6px">${inp('Lägg till konto (nummer)','extra',d.extra,{w:'f1'})}<button class="btn sm" data-act="ibAdd">+ Lägg till</button></div>
+   <div class="step ${diff?'bad':'ok'}" style="margin-top:10px"><div>${diff?'⚠️':'✅'}</div><div class="sm">Tillgångar ${num(T)} kr · Eget kapital och skulder ${num(Sk)} kr${diff?` · <b>skillnad ${num(diff)} kr</b> – summorna ska vara lika`:' · balanserar'}</div></div>`},
+  foot(){return'<button class="btn" data-act="close">Avbryt</button><button class="btn bad" data-act="ibClear">Töm</button><button class="btn pri" data-act="ibSave">Spara</button>'}})}
+const rakRange2=(st,k)=>st==='01-01'?{fr:`${k}-01-01`,til:`${k}-12-31`}:{fr:`${k}-${st}`,til:addDays(`${+k+1}-${st}`,-1)};
+const accSide=k=>+k<2000?'T':'S';
+document.addEventListener('input',e=>{const k=e.target&&e.target.dataset&&e.target.dataset.ibk;if(k&&M&&M.kind==='ib')M.draft.rows[k]=e.target.value});
+document.addEventListener('change',e=>{const k=e.target&&e.target.dataset&&e.target.dataset.ibk;if(k&&M&&M.kind==='ib'){M.draft.rows[k]=e.target.value;renderModal()}});
+Object.assign(ACT,{
+ ibOpen(){ibOpen()},
+ ibAdd(){const k=String(M.draft.extra||'').trim();if(!/^[12]\d{3}$/.test(k))return toast('Ange ett balanskonto 1000–2999','bad');if(!(k in M.draft.rows))M.draft.rows[k]='';M.draft.extra='';renderModal()},
+ ibSie(){const i=document.createElement('input');i.type='file';i.accept='.se,.si,.sie,.txt';i.onchange=async()=>{const f=i.files[0];if(!f)return;
+  try{const P=sieParseIB(sieDecode(new Uint8Array(await f.arrayBuffer())));
+   if(P.orgnr&&S.settings.orgnr&&digits(P.orgnr)!==digits(S.settings.orgnr)&&!await askConfirm(`Filen gäller org.nr ${P.orgnr}${P.fnamn?' ('+P.fnamn+')':''}, inte ${S.settings.orgnr}. Läsa in ändå?`,{ok:'Läs in'}))return;
+   const d=M.draft;d.rakStart=P.rakStart;d.ar=rakKey2(P.rakStart,P.start);d.rows={};IB_STD.forEach(([k])=>{d.rows[k]=''});P.rader.forEach(([k,v])=>{d.rows[k]=(accSide(k)==='S'?-v:v)/100});d.namn=P.namn;
+   d.kalla=`SIE-fil ${f.name} (${P.useUB?'utgående balans '+P.til:'ingående balans '+P.fr})`;renderModal();toast(`${P.rader.length} konton inlästa`,'ok')}catch(e){toast(e.message,'bad')}};i.click()},
+ async ibClear(){if(!await askConfirm('Ta bort alla ingående balanser?',{ok:'Töm'}))return;delete S.settings.ib;save();closeModal();render()},
+ ibSave(){const d=M.draft,rader=[];Object.keys(d.rows).forEach(k=>{const v=+String(d.rows[k]).replace(',','.').replace(/\s/g,'')||0;if(v)rader.push([k,Math.round(v*100)*(accSide(k)==='S'?-1:1)])});
+  const sum=rader.reduce((a,r)=>a+r[1],0);const old=JSON.stringify(S.settings.ib||null),oldSt=rakStart();
+  S.settings.rakStart=d.rakStart;S.settings.ib=rader.length?{ar:String(d.ar),rader:rader.sort((a,b)=>a[0].localeCompare(b[0])),kalla:d.kalla||'manuell inmatning',sparad:new Date().toISOString()}:undefined;if(!rader.length)delete S.settings.ib;
+  if(old!==JSON.stringify(S.settings.ib||null)||oldSt!==d.rakStart)auditAdd('Bokföring',`Räkenskapsår ${rakMonthLabel(d.rakStart)}; ingående balanser ${rader.length} konton från ${rakRange(String(d.ar)).fr}${sum?` (obalans ${mny(sum)} kr)`:''}`);
+  save();closeModal();render();toast(sum?`Sparat – men balanserna skiljer ${mny(sum)} kr`:'Sparat',sum?'bad':'ok')}
+});
+const rakKey2=(st,d)=>{const y=+d.slice(0,4);return String(d.slice(5,10)>=st?y:y-1)};
 /* ===== AE. Kör till kund (röst + Google Maps) och Framme (närmaste kund/grossist, km längs vägen, loggas direkt) ===== */
 const GROSS=[
  ['Ahlsell','Stockholm City','Sveavägen 163','113 46','Stockholm'],['Ahlsell','Årsta','Älvkällevägen 4','120 40','Årsta'],['Ahlsell','Bromma','Archimedesvägen 1-3','168 66','Bromma'],
