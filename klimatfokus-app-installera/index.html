@@ -1199,16 +1199,25 @@ function enrScopeIds(scope){const ok=c=>c.typ!=='privat'&&c.namn;
  if(scope==='igen')return S.customers.filter(c=>ok(c)&&S.berikat[c.id]&&(!c.telefon||!c.epost)).map(c=>c.id);
  return S.customers.filter(c=>ok(c)&&!S.berikat[c.id]).map(c=>c.id)}
 
+/* bortvalda förslag – sparas på kunden så de aldrig visas igen */
+const eKey=(k,x)=>k==='kontakter'?'kontakter:'+eNorm(x.namn):k==='fler'?'telefon:'+digits(x.nr):k+':'+(k==='telefon'||k==='orgnr'?digits(x.v):eNorm(x.v));
+const eNej=(c,k,x)=>(c.enrNej||[]).includes(eKey(k,x));
+function enrNejAdd(c,keys,set){const cur=c.enrNej||[],add=keys.filter(k=>k&&!cur.includes(k));if(!add.length)return;const v=cur.concat(add).slice(-300);if(set)set('enrNej',v);else c.enrNej=v}
+function enrRest(f,sel){const out=[];
+ EFLD.forEach(([k])=>(f.falt[k]||[]).forEach((x,i)=>{if(!sel||i!==sel[k])out.push(eKey(k,x))}));
+ (f.falt.kontakter||[]).forEach((x,i)=>{if(!sel||!sel.kontakter.includes(i))out.push(eKey('kontakter',x))});
+ if(!sel)(f.falt.fler||[]).forEach(x=>out.push(eKey('fler',x)));
+ return out}
 /* gör ett kompakt förslag av helperns svar – bara sådant som skiljer sig från det som redan finns */
 function enrSlim(c,r){const f=r.falt||{},out={},cands={};
- EFLD.forEach(([k])=>{let a=(f[k]||[]).filter(x=>x&&x.v&&!eSame(k,c,x));if(k==='orgnr')a=a.filter(x=>validOrg(x.v));
+ EFLD.forEach(([k])=>{let a=(f[k]||[]).filter(x=>x&&x.v&&!eSame(k,c,x)&&!eNej(c,k,x));if(k==='orgnr')a=a.filter(x=>validOrg(x.v));
   if(k==='hemsida')a=a.filter(x=>safeUrl(x.v));
   a=a.slice(0,k==='telefon'||k==='epost'?4:3).map(x=>{const o={v:x.v,konf:x.konf,kallor:x.kallor||[],url:safeUrl(x.url)};if(x.postnr)o.postnr=x.postnr;if(x.ort)o.ort=x.ort;return o});
   if(a.length)cands[k]=a});
  const have=new Set([c.kontakt,...(c.kontakter||[]).map(x=>x.namn)].filter(Boolean).map(eNorm));
- const ks=(f.kontakter||[]).filter(x=>x&&x.namn&&!have.has(eNorm(x.namn))).slice(0,4).map(x=>({namn:x.namn,roll:x.roll||'',epost:x.epost||'',tel:x.tel||'',konf:x.konf,kallor:x.kallor||[],url:safeUrl(x.url)}));
+ const ks=(f.kontakter||[]).filter(x=>x&&x.namn&&!have.has(eNorm(x.namn))&&!eNej(c,'kontakter',x)).slice(0,4).map(x=>({namn:x.namn,roll:x.roll||'',epost:x.epost||'',tel:x.tel||'',konf:x.konf,kallor:x.kallor||[],url:safeUrl(x.url)}));
  if(ks.length)cands.kontakter=ks;
- if((f.fler||[]).length)cands.fler=f.fler;
+ const fl=(f.fler||[]).filter(x=>x&&!eNej(c,'fler',x)&&digits(x.nr)!==digits(c.telefon));if(fl.length)cands.fler=fl;
  if(!Object.keys(cands).length)return null;
  return{tid:r.tid||new Date().toISOString(),falt:cands}}
 
@@ -1275,8 +1284,9 @@ Object.assign(ACT,{
  bvSeen(d){const c=custById(d.id);S.customers.forEach(x=>{if(x.bolag&&x.bolag.varning)x.bolag.sett=1});save();S.ui.tab='kunder';S.ui.open=c?c.id:null;render()}
 });
 /* tillämpa / hoppa över */
-function enrApply(id,undo){const c=custById(id),f=S.forslag[id];if(!c||!f)return 0;const sel=enrSel(id),before={};let n=0;
+function enrApply(id,undo,nejRest){const c=custById(id),f=S.forslag[id];if(!c||!f)return 0;const sel=enrSel(id),before={};let n=0;
  const set=(k,v)=>{if(!(k in before))before[k]=c[k];c[k]=v};
+ if(nejRest)enrNejAdd(c,enrRest(f,sel),set);
  EFLD.forEach(([k])=>{const x=(f.falt[k]||[])[sel[k]];if(!x||sel[k]<0)return;n++;
   if(k==='orgnr')set('orgnr',fmtOrg(x.v));
   else if(k==='adress'){set('adress',x.v);if(x.postnr)set('postnr',x.postnr);if(x.ort)set('ort',x.ort)}
@@ -1337,7 +1347,7 @@ function revOpen(){if(!enrPending().length)return toast('Inga förslag väntar',
 
 /* kundkort, banner, inställningar */
 function enrChip(c){const pend=S.forslag[c.id],b=S.berikat[c.id];
- return`<div class="row sm" style="margin-top:6px">${pend?`<button class="btn sm pri" data-act="revOne" data-id="${c.id}">📋 Förslag väntar – granska</button>`:''}<button class="btn sm" data-act="enrOne" data-id="${c.id}">🔎 Hitta uppgifter</button>${b?`<span class="xs mut">Senast sökt ${esc(String(b.tid).slice(0,10))}</span>`:''}</div>`}
+ return`<div class="row sm" style="margin-top:6px">${pend?`<button class="btn sm pri" data-act="revOne" data-id="${c.id}">📋 Förslag väntar – granska</button>`:''}<button class="btn sm" data-act="enrOne" data-id="${c.id}">🔎 Hitta uppgifter</button>${b?`<span class="xs mut">Senast sökt ${esc(String(b.tid).slice(0,10))}</span>`:''}${(c.enrNej||[]).length?`<a href="#" class="xs" data-act="enrNejReset" data-id="${c.id}" title="Visa förslag du tidigare valt bort">${c.enrNej.length} bortvalda – visa igen</a>`:''}</div>`}
 function custExtra(c){const ks=c.kontakter||[];
  return csec(c,'mer','Hemsida, kontakter & hitta uppgifter',(c.bolag&&c.bolag.varning?badge(c.bolag.status,'bad')+' ':'')+(ks.length?badge(ks.length+' kontakter','info'):''),`${bvLine(c)}${c.forvaltare?`<div class="mut">Förvaltare: <b>${esc(c.forvaltare)}</b> – boka och offerera ofta via förvaltaren</div>`:''}${c.webb&&safeUrl(c.webb)?`<div class="mut">Hemsida: <a target="_blank" rel="noopener" href="${esc(safeUrl(c.webb))}">${esc(eHost(c.webb))}</a></div>`:''}
  ${ks.length?`<div class="mut">Fler kontakter: ${ks.map((k,i)=>`${esc(k.namn)}${k.roll?' ('+esc(k.roll)+')':''}${k.tel?' · <a href="tel:'+esc(k.tel)+'">'+esc(k.tel)+'</a>':''}${k.epost?' · <a href="mailto:'+esc(k.epost)+'">'+esc(k.epost)+'</a>':''} <a href="#" data-act="delKontakt" data-c="${c.id}" data-i="${i}" class="xs" title="Ta bort kontakten">✕</a>`).join('<br>')}</div>`:''}${enrChip(c)}${lookCard(c)}`)}
@@ -1369,8 +1379,9 @@ Object.assign(ACT,{
  revOpen(){ENR.page=0;revOpen()},
  revOne(d){ENR.page=0;const ids=enrPending();ENR.page=Math.max(0,Math.floor(ids.sort((a,b)=>custById(a).namn.localeCompare(custById(b).namn,'sv')).indexOf(d.id)/10));revOpen()},
  revPg(d){ENR.page=Math.max(0,ENR.page+(+d.id));renderModal()},
- revUse(d){const u=[];const n=enrApply(d.id,u);enrFinish(u,n>1?`${n} uppgifter sparade`:'Sparat')},
- revSkip(d){delete S.forslag[d.id];delete ENR.sel[d.id];enrFinish([],'Förslaget slängdes')},
+ revUse(d){const u=[];const n=enrApply(d.id,u,true);enrFinish(u,n>1?`${n} uppgifter sparade`:'Sparat')},
+ revSkip(d){const c=custById(d.id),f=S.forslag[d.id];if(c&&f)enrNejAdd(c,enrRest(f,null));delete S.forslag[d.id];delete ENR.sel[d.id];enrFinish([],'Förslaget slängdes – visas inte igen')},
+ enrNejReset(d){const c=custById(d.id);if(!c)return;delete c.enrNej;save();render();toast('Bortvalda förslag kan visas igen vid nästa sökning','ok')},
  async revAll(){const ids=enrPending();if(!await askConfirm(`Använd det som är förbockat för alla ${ids.length} kunder? Bara tomma fält fylls i enligt standardvalen om du inte ändrat något. Du kan ångra efteråt.`,{ok:'Använd förbockade',danger:false}))return;const u=[];let n=0;ids.forEach(id=>{n+=enrApply(id,u)});enrFinish(u,`${n} uppgifter sparade på ${u.length} kunder`)},
  async revUndo(){const u=S.meta.enrUndo||[];if(!u.length)return;if(!await askConfirm(`Ångra senaste godkännandet (${u.length} kunder)? Förslagen återkommer inte – kör en ny sökning vid behov.`,{ok:'Ångra'}))return;
   u.forEach(x=>{const c=custById(x.id);if(!c)return;Object.keys(x.before).forEach(k=>{if(x.before[k]===undefined)delete c[k];else c[k]=x.before[k]})});S.meta.enrUndo=null;save();render();if(M&&M.kind==='rev')renderModal();toast('Ångrat','ok')},
@@ -1446,7 +1457,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='6.0';
+const APPV='6.1';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
