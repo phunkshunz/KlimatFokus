@@ -34,7 +34,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from html.parser import HTMLParser
 from urllib import robotparser
 
-VERSION = '1.7'
+VERSION = '1.8'
 PORT = 8765
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_FILE = os.path.join(HERE, 'klimatfokus_skrapa_cache.json')
@@ -144,6 +144,8 @@ def _group(rest):
         return rest[:2] + ' ' + rest[2:4] + ' ' + rest[4:]
     if n == 7:
         return rest[:3] + ' ' + rest[3:5] + ' ' + rest[5:]
+    if n == 8:
+        return rest[:3] + ' ' + rest[3:6] + ' ' + rest[6:]
     return rest[:-4] + ' ' + rest[-4:-2] + ' ' + rest[-2:]
 
 
@@ -639,6 +641,8 @@ ROLE_WORDS = [
     ('säkerhetschef', 0.7), ('kvalitetschef', 0.6), ('inköpschef', 0.6), ('inköpare', 0.6), ('ekonomichef', 0.5),
     ('kontorschef', 0.6), ('verkställande direktör', 0.7), ('vd', 0.7), ('styrelseordförande', 0.7),
     ('ordförande', 0.7), ('kontaktperson', 0.6), ('facility manager', 0.9), ('property manager', 0.9),
+    ('teknisk ansvarig', 1.0), ('husansvarig', 0.9), ('förvaltningsansvarig', 0.9), ('fastighetsgruppen', 0.8),
+    ('sekreterare', 0.5), ('kassör', 0.5), ('styrelseledamot', 0.5), ('suppleant', 0.3),
 ]
 ROLE_RES = [(re.compile(r'(?<![a-zåäö])' + re.escape(r) + r'[a-zåäö]{0,2}(?![a-zåäö])', re.I), r, w)
             for r, w in sorted(ROLE_WORDS, key=lambda x: -len(x[0]))]
@@ -737,7 +741,7 @@ def extract_page(html_text, url, strict=False):
             before = text[max(0, pos - 25):pos].lower()
             if 'fax' in before or 'bankgiro' in before or 'plusgiro' in before or 'org' in before:
                 continue
-            kw = re.search(r'tel|telefon|växel|ring|kundtjänst|kontakt|reception|mobil|tfn', before)
+            kw = re.search(r'tel|telefon|växel|ring|kundtjänst|kontakt|reception|mobil|tfn|felanmälan|jour|expedition', before)
             cur = res['phones'].get(dig, [disp, 0.0])
             res['phones'][dig] = [disp, max(cur[1], 0.62 if kw else 0.4)]
         for a in find_addresses(text):
@@ -829,6 +833,42 @@ def merge_extract(agg, ex, source, url, factor, expect_ort=''):
     for pp in ex['persons']:
         agg.add('kontakter', pp['namn'].lower(), pp['namn'], min(0.9, pp.get('konf', 0.5) * factor), source, url,
                 roll=pp.get('roll', ''), epost=pp.get('epost', ''), tel=pp.get('tel', ''))
+
+
+# ------------------------------------------------- bostadsrättsföreningar
+BRF_RE = re.compile(r'^(?:hsb[:\s-]+|riksbyggens?\s+)?(?:brf|bostadsrättsförening(?:en)?)\b', re.I)
+# Vanliga förvaltare av bostadsrättsföreningar (ekonomisk/teknisk förvaltning)
+FORVALTARE = [
+    ('HSB', re.compile(r'\bHSB\b|hsb\.se', re.I)),
+    ('Riksbyggen', re.compile(r'riksbyggen', re.I)),
+    ('SBC (Sveriges BostadsrättsCentrum)', re.compile(r'\bSBC\b|sbc\.se|bostadsrättscentrum', re.I)),
+    ('Nabo', re.compile(r'\bnabo\b|nabo\.se', re.I)),
+    ('Bredablick', re.compile(r'bredablick', re.I)),
+    ('Simpleko', re.compile(r'simpleko', re.I)),
+    ('Fastighetsägarna', re.compile(r'fastighetsägarna', re.I)),
+    ('Storholmen Förvaltning', re.compile(r'storholmen', re.I)),
+    ('Delagott', re.compile(r'delagott', re.I)),
+]
+FORV_HINT = re.compile(r'förvalt|förvaltare|förvaltning|förvaltas|ekonomisk förvaltning|teknisk förvaltning|felanmälan|kundtjänst', re.I)
+ROLE_MAIL = ('styrelsen', 'styrelse', 'ordforande', 'ordf', 'info', 'kontakt', 'fastighet', 'forvaltning', 'teknik', 'felanmalan')
+
+
+def is_brf(name):
+    return bool(BRF_RE.search(name or ''))
+
+
+def find_forvaltare(text, url=''):
+    """Letar efter kända förvaltare nära ord som förvaltning/felanmälan. Returnerar [(namn, säkerhet)]."""
+    out = {}
+    host = domain_of(url) if url else ''
+    for disp, rx in FORVALTARE:
+        if host and rx.search(host):
+            out[disp] = max(out.get(disp, 0), 0.6)
+        for m in rx.finditer(text or ''):
+            near = text[max(0, m.start() - 70):m.end() + 70]
+            c = 0.7 if FORV_HINT.search(near) else 0.3
+            out[disp] = max(out.get(disp, 0), c)
+    return sorted(out.items(), key=lambda x: -x[1])
 
 
 # ---------------------------------------------------------- huvudflödet
@@ -1196,6 +1236,17 @@ def enrich(req, sources=None, use_cache=True):
     if 'brave' in sources and now_left(t0) > 10:
         stat['brave'].update(status='ok', info='')
         hits += [dict(h, via='brave') for h in brave_search(q1, keys.get('brave', ''), stat['brave'])]
+    brf = is_brf(name)
+    if brf:
+        q2 = '"%s" %s styrelse kontakt förvaltare' % (name, ort)
+        for kind in ('ddg', 'bing'):
+            if kind in sources and now_left(t0) > 25:
+                hits += [dict(h, via=kind) for h in run_search(kind, q2, stat[kind])]
+                break
+        for h in hits:
+            if max(name_sim(name, h['title']), name_sim(name, h['snippet'])) >= 0.5:
+                for disp, c in find_forvaltare(h['title'] + ' ' + h['snippet'], h['url']):
+                    agg.add('forvaltare', disp.lower(), disp, 0.45 * c + 0.1, h['via'], h['url'])
     website = ''
     dir_sites = []
     if 'osm' in sources and now_left(t0) > 10:
@@ -1273,6 +1324,12 @@ def enrich(req, sources=None, use_cache=True):
                     pages += [root + p for p in ('/kontakt', '/kontakta-oss', '/om-oss', '/contact') if root + p not in pages]
                 agg.add('hemsida', domain_of(root), root, min(0.92, 0.3 + 0.6 * max(sc, v)), 'sajt', root)
             merge_extract(agg, ex, 'sajt', final, factor, ort)
+            if brf:
+                for disp, c in find_forvaltare(ex['text'], final):
+                    agg.add('forvaltare', disp.lower(), disp, min(0.9, c * factor), 'sajt', final)
+                for e in ex['emails']:
+                    if e.split('@')[0].lower() in ROLE_MAIL:
+                        agg.add('epost', e, e, 0.25, 'sajt', final)
         if fetched:
             stat['sajt'].update(status='ok', info='%d sida(or) lästa på %s' % (len(fetched), domain_of(root)))
     elif 'sajt' in sources:
@@ -1280,7 +1337,9 @@ def enrich(req, sources=None, use_cache=True):
     res = {'ok': True, 'namn': name, 'tid': time.strftime('%Y-%m-%dT%H:%M:%S'), 'cache': False,
            'kallor': [stat[s] for s in ALL_SOURCES],
            'falt': {'orgnr': agg.out('orgnr', 3), 'adress': agg.out('adress', 3), 'telefon': agg.out('telefon', 4),
-                    'epost': agg.out('epost', 4), 'hemsida': agg.out('hemsida', 2), 'kontakter': agg.out('kontakter', 5)},
+                    'epost': agg.out('epost', 4), 'hemsida': agg.out('hemsida', 2), 'kontakter': agg.out('kontakter', 5),
+                    'forvaltare': agg.out('forvaltare', 2)},
+           'brf': is_brf(name),
            'sek': round(time.time() - t0, 1)}
     # indata-orgnr är inget fynd
     res['falt']['orgnr'] = [o for o in res['falt']['orgnr'] if o['kallor'] != ['indata']]
