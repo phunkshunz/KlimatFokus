@@ -7,7 +7,8 @@ Lokal hjälpreda som letar upp uppgifter om företag (org.nr, adress, telefon,
 e-post, hemsida, kontaktpersoner) och skickar förslag till Klimatfokus-appen.
 
 Källor: DuckDuckGo, Bing, Brave Search (API-nyckel), OpenStreetMap, Gemini med Google-sökning (API-nyckel),
-allabolag.se, merinfo.se (valfria) och företagets egen sajt.
+allabolag.se, merinfo.se (valfria), företagets egen sajt och Bolagsverkets öppna data
+(gratis, kräver client id/secret från Bolagsverket).
 
 Starta:      python klimatfokus_skrapa.py          (Windows: dubbelklicka starta_skrapan.bat; Mac: python3 klimatfokus_skrapa.py)
 Testa:       python klimatfokus_skrapa.py --test "Ica Bergvreten" --ort Enköping
@@ -34,7 +35,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from html.parser import HTMLParser
 from urllib import robotparser
 
-VERSION = '1.8'
+VERSION = '1.9'
 PORT = 8765
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_FILE = os.path.join(HERE, 'klimatfokus_skrapa_cache.json')
@@ -42,9 +43,10 @@ CACHE_DAYS = 30
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
       'Chrome/124.0 Safari/537.36')
 
-ALL_SOURCES = ['ddg', 'bing', 'brave', 'osm', 'gemini', 'allabolag', 'merinfo', 'sajt']
+ALL_SOURCES = ['ddg', 'bing', 'brave', 'osm', 'gemini', 'allabolag', 'merinfo', 'sajt', 'bolagsverket']
 SOURCE_NAMES = {'ddg': 'DuckDuckGo', 'bing': 'Bing', 'brave': 'Brave Search', 'osm': 'OpenStreetMap', 'gemini': 'Gemini + Google-sökning', 'allabolag': 'allabolag.se',
-                'merinfo': 'merinfo.se', 'sajt': 'Företagets sajt'}
+                'merinfo': 'merinfo.se', 'sajt': 'Företagets sajt',
+                'bolagsverket': 'Bolagsverket (öppna data)'}
 # Ändra här om en sajt byter adress till sin sökning
 SEARCH_URLS = {
     'ddg': ['https://html.duckduckgo.com/html/?q={q}'],
@@ -1334,19 +1336,205 @@ def enrich(req, sources=None, use_cache=True):
             stat['sajt'].update(status='ok', info='%d sida(or) lästa på %s' % (len(fetched), domain_of(root)))
     elif 'sajt' in sources:
         stat['sajt'].update(status='ingen träff', info='Hittade ingen trolig hemsida i sökresultaten')
+    bolag = None
+    if 'bolagsverket' in sources:
+        stat['bolagsverket'].update(status='ok', info='')
+        org_bv = orgnr_in or (agg.out('orgnr', 1) or [{'v': ''}])[0]['v']
+        bolag = bolagsverket_step(name, valid_orgnr(org_bv) or '', keys, agg, stat['bolagsverket'])
     res = {'ok': True, 'namn': name, 'tid': time.strftime('%Y-%m-%dT%H:%M:%S'), 'cache': False,
            'kallor': [stat[s] for s in ALL_SOURCES],
            'falt': {'orgnr': agg.out('orgnr', 3), 'adress': agg.out('adress', 3), 'telefon': agg.out('telefon', 4),
                     'epost': agg.out('epost', 4), 'hemsida': agg.out('hemsida', 2), 'kontakter': agg.out('kontakter', 5),
                     'forvaltare': agg.out('forvaltare', 2)},
-           'brf': is_brf(name),
+           'brf': is_brf(name), 'bolag': bolag,
            'sek': round(time.time() - t0, 1)}
     # indata-orgnr är inget fynd
     res['falt']['orgnr'] = [o for o in res['falt']['orgnr'] if o['kallor'] != ['indata']]
-    if res['ok'] and any(res['falt'].values()):
+    if res['ok'] and (any(res['falt'].values()) or bolag):
         cache[key] = {'ts': time.time(), 'res': res}
         save_cache()
     return res
+
+
+# ------------------------------------------------------------ Bolagsverket
+# API för värdefulla datamängder (gratis). Nycklar (client id/secret) fås via kundanmälan på bolagsverket.se.
+BV_TOKEN_URL = os.environ.get('KF_BV_TOKEN', 'https://portal.api.bolagsverket.se/oauth2/token')
+BV_API = os.environ.get('KF_BV_API', 'https://gw.api.bolagsverket.se/vardefulla-datamangder/v1')
+_bv_tok = {}
+
+
+class BvFel(Exception):
+    pass
+
+
+def _bv_open(req, timeout=20):
+    """Alltid med certifikatkontroll – här skickas nycklar."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout, context=_ctx(True))
+    except urllib.error.HTTPError:
+        raise
+    except (urllib.error.URLError, ssl.SSLError) as e:
+        if 'CERTIFICATE_VERIFY_FAILED' in str(e):
+            raise BvFel('Certifikatfel – på Mac: kör "Install Certificates.command" i mappen Program/Python 3.x och starta om skrapan.')
+        raise BvFel('Ingen kontakt med Bolagsverket: %s' % str(e)[:80])
+
+
+def bv_token(cid, sec, fresh=False):
+    ck = hashlib.sha1(('%s:%s' % (cid, sec)).encode('utf-8')).hexdigest()
+    t = _bv_tok.get(ck)
+    if t and not fresh and t[1] > time.time() + 30:
+        return t[0]
+    data = urllib.parse.urlencode({'grant_type': 'client_credentials', 'scope': 'vardefulla-datamangder:read'}).encode()
+    auth = base64.b64encode(('%s:%s' % (cid, sec)).encode('utf-8')).decode('ascii')
+    req = urllib.request.Request(BV_TOKEN_URL, data=data, headers={
+        'Authorization': 'Basic ' + auth, 'Content-Type': 'application/x-www-form-urlencoded',
+        'Accept': 'application/json', 'User-Agent': 'KlimatfokusSkrapa/' + VERSION})
+    try:
+        r = _bv_open(req)
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 401, 403):
+            raise BvFel('Bolagsverket godkände inte nycklarna (client id/secret). Kontrollera att du klistrat in dem rätt.')
+        raise BvFel('Bolagsverkets inloggning svarade %s' % e.code)
+    j = json.loads(decode_body(r.read(200000), r.headers) or '{}')
+    tok = j.get('access_token')
+    if not tok:
+        raise BvFel('Bolagsverket gav ingen åtkomstnyckel')
+    _bv_tok[ck] = (tok, time.time() + int(j.get('expires_in') or 1800))
+    return tok
+
+
+def _bv_txt(v):
+    """Plockar läsbar text ur ett block (klartext/beskrivning/namn) – tål olika format."""
+    if isinstance(v, str):
+        return v.strip()
+    if isinstance(v, dict):
+        for k in ('klartext', 'beskrivning', 'namn', 'text'):
+            if isinstance(v.get(k), str) and v[k].strip():
+                return v[k].strip()
+        for k, x in v.items():
+            if k in ('fel', 'dataproducent', 'kod'):
+                continue
+            t = _bv_txt(x)
+            if t:
+                return t
+    if isinstance(v, list):
+        for x in v:
+            t = _bv_txt(x)
+            if t:
+                return t
+    return ''
+
+
+def _bv_has(v):
+    """Sant om blocket innehåller faktiska uppgifter (inte bara fel/dataproducent)."""
+    if isinstance(v, dict):
+        return any(_bv_has(x) for k, x in v.items() if k not in ('fel', 'dataproducent'))
+    if isinstance(v, list):
+        return any(_bv_has(x) for x in v)
+    return v not in (None, '', False)
+
+
+def bv_parse(j):
+    orgs = (j or {}).get('organisationer') or []
+    if not orgs:
+        return None
+    o = orgs[0]
+    b = lambda k: o.get(k) if isinstance(o.get(k), dict) else {}
+    nr = re.sub(r'\D', '', str(b('organisationsidentitet').get('identitetsbeteckning') or ''))
+    namn, lista = '', b('organisationsnamn').get('organisationsnamnLista') or []
+    for n in lista:
+        typ = json.dumps(n.get('organisationsnamntyp') or {}, ensure_ascii=False).upper()
+        if n.get('namn') and ('FORETAGSNAMN' in typ or not namn):
+            namn = n['namn']
+            if 'FORETAGSNAMN' in typ:
+                break
+    form = b('organisationsform')
+    pa = b('postadressOrganisation').get('postadress') or {}
+    co = (pa.get('coAdress') or pa.get('careOf') or '').strip()
+    gata = (pa.get('utdelningsadress') or '').strip()
+    sni = [{'kod': str(x.get('kod') or '').strip(), 'txt': str(x.get('klartext') or '').strip()}
+           for x in (b('naringsgrenOrganisation').get('sni') or []) if isinstance(x, dict) and str(x.get('kod') or '').strip()]
+    avreg, pagar = '', ''
+    for k, v in o.items():
+        kl = k.lower()
+        if 'avregistr' in kl and _bv_has(v):
+            avreg = avreg or _bv_txt(v) or 'Avregistrerad'
+        if ('pagande' in kl or 'avveckling' in kl or 'konkurs' in kl) and _bv_has(v):
+            pagar = pagar or _bv_txt(v) or 'Pågående avveckling'
+    verksam = str(b('verksamOrganisation').get('kod') or '').upper()
+    if avreg:
+        status, varn = 'Avregistrerad' + (' (%s)' % avreg if avreg != 'Avregistrerad' and len(avreg) < 60 else ''), True
+    elif pagar:
+        status, varn = pagar[:60], True
+    else:
+        status, varn = 'Registrerad', False
+    return {'orgnr': nr[:6] + '-' + nr[6:] if len(nr) == 10 else nr, 'namn': namn,
+            'form': form.get('klartext') or form.get('kod') or '', 'status': status, 'varning': varn,
+            'verksam': {'JA': 'ja', 'NEJ': 'nej'}.get(verksam, ''), 'sni': sni[:5],
+            'besk': _bv_txt(b('verksamhetsbeskrivning'))[:300],
+            'adress': {'co': co, 'gata': gata, 'postnr': re.sub(r'\D', '', str(pa.get('postnummer') or '')),
+                       'ort': (pa.get('postort') or '').strip()}}
+
+
+def bv_lookup(orgnr, cid, sec):
+    """Returnerar dict (se bv_parse) eller None om org.nr inte finns. Kastar BvFel."""
+    d = re.sub(r'\D', '', orgnr or '')
+    if len(d) == 12:
+        d = d[2:]
+    if len(d) != 10:
+        raise BvFel('Ogiltigt org.nr')
+    for attempt in (0, 1):
+        tok = bv_token(cid, sec, fresh=bool(attempt))
+        req = urllib.request.Request(BV_API + '/organisationer', data=json.dumps({'identitetsbeteckning': d}).encode('utf-8'),
+                                     headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json',
+                                              'Accept': 'application/json', 'User-Agent': 'KlimatfokusSkrapa/' + VERSION})
+        try:
+            r = _bv_open(req)
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and not attempt:
+                continue
+            if e.code in (400, 404):
+                return None
+            if e.code == 429:
+                raise BvFel('Bolagsverket: för många anrop just nu – vänta en stund')
+            raise BvFel('Bolagsverket svarade %s' % e.code)
+        return bv_parse(json.loads(decode_body(r.read(2_000_000), r.headers) or '{}'))
+    raise BvFel('Bolagsverket godkände inte åtkomsten')
+
+
+def bolagsverket_step(name, orgnr, keys, agg, st):
+    cid, sec = (keys.get('bvId') or '').strip(), (keys.get('bvSecret') or '').strip()
+    if not (cid and sec):
+        st.update(status='nyckel saknas', info='Lägg in Bolagsverkets client id och secret i Inställningar')
+        return None
+    if not orgnr:
+        st.update(status='ingen träff', info='Inget org.nr att slå upp – lägg in det på kunden eller låt allabolag/sajten hitta det')
+        return None
+    try:
+        bv = bv_lookup(orgnr, cid, sec)
+    except BvFel as e:
+        st.update(status='fel', info=str(e))
+        return None
+    except Exception as e:
+        st.update(status='fel', info=str(e)[:100])
+        return None
+    if not bv:
+        st.update(status='ingen träff', info='Bolagsverket känner inte till org.nr %s' % orgnr)
+        return {'orgnr': orgnr, 'saknas': True, 'status': 'Finns inte hos Bolagsverket', 'varning': True}
+    sim = name_sim(name, bv['namn']) if bv['namn'] else 0
+    bv['namnMatch'] = round(sim, 2)
+    agg.add('orgnr', orgnr, orgnr, 0.97 if sim >= 0.5 else 0.35, 'bolagsverket', '')
+    a = bv['adress']
+    if a['gata'] and a['postnr']:
+        boxlik = bool(a['co']) or bool(re.match(r'(box|postbox|c/o)\b', a['gata'], re.I))
+        agg.add('adress', re.sub(r'\W+', '', (a['gata'] + a['postnr']).lower()), a['gata'],
+                (0.3 if boxlik else 0.6) * (1 if sim >= 0.5 else 0.5), 'bolagsverket', '', postnr=a['postnr'], ort=a['ort'])
+    if is_brf(name or bv['namn']):
+        for disp, c in find_forvaltare(a['co'] + ' ' + a['gata']):
+            agg.add('forvaltare', disp.lower(), disp, 0.85, 'bolagsverket', '')
+    st.update(status='ok', info='%s · %s%s' % (bv['form'] or 'organisation', bv['status'],
+                                               '' if sim >= 0.5 else ' · OBS: namnet hos Bolagsverket är "%s"' % bv['namn']))
+    return bv
 
 
 # ------------------------------------------------------------------ cache
@@ -1444,6 +1632,26 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     r = {'ok': False, 'fel': 'internt fel: %s' % e}
             return self._send(200, r)
+        if self.path.startswith('/bolagsverket'):
+            k = req.get('nycklar') or {}
+            cid, sec = (k.get('bvId') or '').strip(), (k.get('bvSecret') or '').strip()
+            if not (cid and sec):
+                return self._send(200, {'ok': False, 'fel': 'Bolagsverkets nycklar saknas'})
+            try:
+                if req.get('test') and not req.get('orgnr'):
+                    bv_token(cid, sec, fresh=True)
+                    return self._send(200, {'ok': True, 'bolag': None})
+                org = valid_orgnr(req.get('orgnr', ''))
+                if not org:
+                    return self._send(200, {'ok': False, 'fel': 'Ogiltigt org.nr'})
+                bv = bv_lookup(org, cid, sec)
+                if bv and req.get('namn'):
+                    bv['namnMatch'] = round(name_sim(req['namn'], bv['namn']), 2) if bv['namn'] else 0
+                return self._send(200, {'ok': True, 'bolag': bv or {'orgnr': org, 'saknas': True, 'status': 'Finns inte hos Bolagsverket', 'varning': True}})
+            except BvFel as e:
+                return self._send(200, {'ok': False, 'fel': str(e)})
+            except Exception as e:
+                return self._send(200, {'ok': False, 'fel': 'internt fel: %s' % e})
         if self.path.startswith('/rensa-pausade'):
             _down_until.clear()
             return self._send(200, {'ok': True})
@@ -1494,7 +1702,8 @@ def main():
     ap.add_argument('--test', metavar='FÖRETAG', help='Slå upp ett företag och skriv ut resultatet')
     ap.add_argument('--ort', default='')
     ap.add_argument('--orgnr', default='')
-    ap.add_argument('--kallor', default=','.join(ALL_SOURCES), help='ddg,bing,brave,osm,gemini,allabolag,merinfo,sajt')
+    ap.add_argument('--kallor', default=','.join(ALL_SOURCES), help='ddg,bing,brave,osm,gemini,allabolag,merinfo,sajt,bolagsverket')
+    ap.add_argument('--bv', default=os.environ.get('KF_BV', ''), help='Bolagsverket CLIENTID:SECRET (för --test)')
     ap.add_argument('--ny', action='store_true', help='ignorera cache')
     ap.add_argument('--sakert', action='store_true', help='kräv giltiga certifikat (ingen reservlösning)')
     ap.add_argument('--startfil', action='store_true', help='skapa en dubbelklicksfil för att starta skrapan (Mac/Linux/Windows)')
@@ -1504,7 +1713,8 @@ def main():
         skapa_startfil()
         return
     if a.test:
-        r = enrich({'namn': a.test, 'ort': a.ort, 'orgnr': a.orgnr}, a.kallor.split(','), use_cache=not a.ny)
+        bvk = dict(zip(('bvId', 'bvSecret'), a.bv.split(':', 1))) if ':' in a.bv else {}
+        r = enrich({'namn': a.test, 'ort': a.ort, 'orgnr': a.orgnr, 'nycklar': bvk}, a.kallor.split(','), use_cache=not a.ny)
         print(json.dumps(r, ensure_ascii=False, indent=1))
         print('\nKÄLLSTATUS:')
         for k in r.get('kallor', []):
