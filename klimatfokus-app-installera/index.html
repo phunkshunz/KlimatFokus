@@ -1460,7 +1460,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='6.2';
+const APPV='6.3';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -3959,10 +3959,15 @@ function aiRun(name,a){a=a||{};
   case'start_offer':{if(!c)return{fel:'Kunden finns inte'};openOffert(c.id);return{ok:'Offert öppen för '+c.namn}}
  }return{fel:'Okänt verktyg'}}
 async function aiCall(body){return gemSearchCall(body)}
+/* Gemini kan skicka samma text i flera delar (eller tankedelar) – visa den bara en gång */
+function aiText(parts){const seen=new Set(),out=[];(parts||[]).forEach(p=>{if(!p||p.thought||typeof p.text!=='string')return;const t=p.text.trim();if(!t||seen.has(t))return;seen.add(t);out.push(t)});
+ let f=out.join('\n\n').trim();const h=Math.floor(f.length/2);
+ for(let d=-3;d<=3;d++){const a=f.slice(0,h+d).trim(),b=f.slice(h+d).trim();if(a.length>40&&a===b){f=a;break}}
+ return f}
 async function aiAsk(text){if(AI.busy)return;AI.busy=true;AI.log.push({r:'u',t:text});AI.hist.push({role:'user',parts:[{text}]});aiDraw();let acted=false,final='';
  try{for(let i=0;i<6;i++){const j=await aiCall({systemInstruction:{parts:[{text:AI_SYS()}]},contents:AI.hist.slice(-24),tools:AI_TOOLS});const cand=(j.candidates||[])[0];if(!cand||!cand.content){throw new Error(j.promptFeedback&&j.promptFeedback.blockReason?'Gemini avvisade frågan ('+j.promptFeedback.blockReason+')':'Tomt svar från Gemini')}
    const parts=cand.content.parts||[];AI.hist.push(cand.content);const calls=parts.filter(p=>p.functionCall);
-   if(!calls.length){final=parts.map(p=>p.text||'').join('').trim()||'(inget svar)';break}
+   if(!calls.length){final=aiText(parts)||'(inget svar)';break}
    const resp=[];for(const p of calls){const n=p.functionCall.name;let out;try{out=aiRun(n,p.functionCall.args)}catch(e){out={fel:String(e.message||e)}}if(AI_ACTIONS.includes(n)&&out.ok){acted=true;AI.log.push({r:'a',t:'→ '+out.ok})}resp.push({functionResponse:{name:n,response:{result:out}}})}
    AI.hist.push({role:'user',parts:resp})}
   if(!final)final='Jag kom inte i mål – prova att formulera om frågan.';AI.hist.push({role:'model',parts:[{text:final}]});AI.log.push({r:'m',t:final})}
