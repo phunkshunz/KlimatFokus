@@ -337,7 +337,7 @@ function vIdag(){
  const dueRow=x=>`<div class="row sm" style="margin-top:6px"><span class="sp"><b>${esc(x.c.namn)}</b> – ${esc(x.a.namn||x.a.gas)} · ${x.k.nasta?'senast '+x.k.nasta:'ingen kontroll registrerad'}</span><button class="btn sm" data-act="planera" data-c="${x.c.id}" data-a="${x.a.id}">Planera</button><button class="btn sm ok" data-act="klarKontroll" data-c="${x.c.id}" data-a="${x.a.id}">Utförd idag</button></div>`;
  if(ov.length)steps.push({c:'bad',t:`${ov.length} läckagekontroll${ov.length>1?'er':''} förfallen`,d:ov.slice(0,5).map(dueRow).join('')});
  if(sn.length)steps.push({c:'warn',t:`${sn.length} läckagekontroll${sn.length>1?'er':''} inom 30 dagar`,d:sn.slice(0,5).map(dueRow).join('')});
- if(sk.length)steps.push({c:'info',t:`${sk.length} aggregat saknar kontrolldatum`,d:'Fyll i installationsdatum eller senaste läckagekontroll på aggregatet så beräknas nästa datum.',b:['Gå till Kunder','tab','kunder']});
+ if(sk.length)steps.push({c:'info',t:`${sk.length} aggregat saknar kontrolldatum`,d:'Fyll i installationsdatum eller senaste läckagekontroll på aggregatet så beräknas nästa datum.',b:['Visa kunderna','visaKunder',sk.map(x=>x.c.id).join(',')]});
  const fo=S.fakturor.filter(f=>fStatus(f)==='Förfallen'&&outstanding(f)>0);
  if(fo.length)steps.push({c:'bad',t:`${fo.length} förfallen${fo.length>1?'a':''} faktura${fo.length>1?'or':''} – ${kr(fo.reduce((a,f)=>a+outstanding(f),0))}`,d:'Skicka påminnelse eller kontakta kunden.',b:['Visa fakturor','tab','fakturor']});
  const rotT=S.fakturor.filter(f=>f.typ!=='kredit'&&!f.kreditTot&&f.rot&&f.betald&&f.rotStatus!=='Utbetald'&&f.rotStatus!=='Begärd');
@@ -377,7 +377,8 @@ function custMatch(c){const q=S.ui.q.trim().toLowerCase(),f=S.ui.filter;
  if(f.startsWith('st:'))return (c.status||'')===f.slice(3);
  return c.prio===f}
 function customerList(){
- const all=S.customers.filter(custMatch).sort((a,b)=>a.namn.localeCompare(b.namn,'sv'));
+ const idf=S.ui.ids&&S.ui.ids.length?new Set(S.ui.ids):null;
+ const all=S.customers.filter(c=>idf?idf.has(c.id):custMatch(c)).sort((a,b)=>a.namn.localeCompare(b.namn,'sv'));
  const list=all.slice(0,S.ui.lim);
  if(!S.customers.length)return`<div class="card"><b>Inga kunder ännu.</b><div class="mut sm" style="margin:6px 0 12px">Lägg till din första kund, eller läs in en lista (Excel, PDF, Word, CSV …).</div><div class="row"><button class="btn pri" data-act="impOpen">📥 Lägg till från fil</button><button class="btn" data-act="newCust">+ Ny kund</button></div></div>`;
  if(!all.length)return`<div class="card mut">Inga kunder matchar sökningen.</div>`;
@@ -409,7 +410,7 @@ function custDetail(c){const ag=c.aggregat||[],an=anlaggningar(c);
  `)}</div>`}
 function vKunder(){return`<div class="wrap"><div class="row"><input id="q" style="flex:1;min-width:200px" placeholder="Sök namn, org.nr, ort, kommun, kontakt…" value="${esc(S.ui.q)}">
  <select id="flt" style="width:auto">${optsH([['alla','Alla kunder'],['forfallen','Kontroll förfallen'],['nokontakt','Saknar telefon/e-post'],['aterkom','Ska följas upp (datum passerat)'],['vill','Sagt ja / vill ha offert eller mail'],...STATUS.map(x=>['st:'+x[0],'Status: '+x[1]]),['KRITISK','Prio KRITISK'],['HÖG','Prio HÖG'],['SÄKRAD','Prio SÄKRAD']],S.ui.filter)}</select>
- <button class="btn" data-act="impOpen">📥 Lägg till från fil</button><button class="btn" data-act="enrichOpen">🔎 Hitta uppgifter</button><button class="btn pri" data-act="newCust">+ Ny kund</button></div><div class="grid" id="clist">${customerList()}</div></div>`}
+ <button class="btn" data-act="impOpen">📥 Lägg till från fil</button><button class="btn" data-act="enrichOpen">🔎 Hitta uppgifter</button><button class="btn pri" data-act="newCust">+ Ny kund</button></div>${S.ui.ids&&S.ui.ids.length?`<div class="step info" style="margin-top:8px"><div>🔎</div><div class="sp"><b>Visar ${S.ui.ids.length} kund${S.ui.ids.length>1?'er':''}${S.ui.idsTxt?' – '+esc(S.ui.idsTxt):''}</b></div><button class="btn sm" data-act="visaAlla">Visa alla kunder</button></div>`:''}<div class="grid" id="clist">${customerList()}</div></div>`}
 
 function vFakturor(){
  const f=S.ui.ff,list=S.fakturor.filter(x=>f==='alla'||(f==='obetalda'&&fOpen(x))||(f==='forfallna'&&fStatus(x)==='Förfallen')||(f==='betalda'&&x.betald));
@@ -506,7 +507,9 @@ function openInvView(id){const f=S.fakturor.find(x=>x.id===id);if(!f)return;open
 
 /* ===== Åtgärder ===== */
 const ACT={
- tab(d){S.ui.tab=d.id;render();$('#view').scrollTop=0},
+ tab(d){S.ui.tab=d.id;S.ui.ids=null;render();$('#view').scrollTop=0},
+ visaKunder(d){const ids=[...new Set(String(d.id||'').split(',').filter(id=>custById(id)))];S.ui.tab='kunder';S.ui.q='';S.ui.filter='alla';S.ui.lim=50;S.ui.ids=ids.length?ids:null;S.ui.idsTxt=d.txt||'';S.ui.open=ids.length===1?ids[0]:null;render();setTimeout(()=>{const el=document.querySelector('[data-act="visaAlla"]');if(el)el.closest('.step').scrollIntoView({block:'start',behavior:'smooth'})},50)},
+ visaAlla(){S.ui.ids=null;render()},
  close(){closeModal()},
  toggle(d){S.ui.open=S.ui.open===d.id?null:d.id;render()},
  more(){S.ui.lim+=50;render()},
@@ -564,9 +567,9 @@ document.addEventListener('change',e=>{const el=e.target,ds=el.dataset||{};
  if(ds.f!==undefined&&M){let v=el.type==='checkbox'?el.checked:el.value;if(ds.n!==undefined)v=parseFloat(String(v).replace(',','.'))||0;setPath(M.draft,ds.f,v);if(ds.r!==undefined)renderModal();else if(M.onPatch)M.onPatch();return}
  if(ds.s!==undefined){let v=el.type==='checkbox'?el.checked:el.value;if(ds.n!==undefined)v=parseFloat(String(v).replace(',','.'))||0;S.settings[ds.s]=v;save();
   if(ds.s==='orgnr'){$('#momsnr').value=momsnrFrom(v);$('#orgwarn').innerHTML=orgWarn()}if(ds.s==='tonlage')toast('Sparat','ok');return}
- if(el.id==='flt'){S.ui.filter=el.value;S.ui.lim=50;$('#clist').innerHTML=customerList()}
+ if(el.id==='flt'){S.ui.filter=el.value;S.ui.lim=50;if(S.ui.ids){S.ui.ids=null;render();return}$('#clist').innerHTML=customerList()}
  if(el.id==='ff'){S.ui.ff=el.value;render()}});
-document.addEventListener('input',e=>{if(e.target.id==='q'){S.ui.q=e.target.value;S.ui.lim=50;$('#clist').innerHTML=customerList()}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.ui.q=e.target.value;S.ui.lim=50;if(S.ui.ids){S.ui.ids=null;const v=e.target.value;render();const q=$('#q');if(q){q.focus();q.setSelectionRange(v.length,v.length)}return}$('#clist').innerHTML=customerList()}});
 
 $('#fBackup').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const j=await encUnwrapAsk(JSON.parse(await f.text())),d=j.data||j;if(!Array.isArray(d.customers))throw new Error('Filen ser inte ut som en Klimatfokus-backup');
  {const vm=bkVerify(j);if(vm&&!await askConfirm(vm,{ok:'Återställ ändå'}))return}
@@ -1281,7 +1284,7 @@ Object.assign(ACT,{
     bvSave(c,r.bolag);n++;if(c.bolag.varning)warn++}catch(e){fail++;if(!n&&fail>=2){toast('Skrapan svarar inte – starta den och försök igen','bad');break}}
    await sleep(250)}
   save();render();if(n)toast(`Klart: ${n} kontrollerade${warn?`, ${warn} med varning`:', inga varningar'}${fail?`, ${fail} misslyckades`:''}`,warn?'bad':'ok')},
- bvSeen(d){const c=custById(d.id);S.customers.forEach(x=>{if(x.bolag&&x.bolag.varning)x.bolag.sett=1});save();S.ui.tab='kunder';S.ui.open=c?c.id:null;render()}
+ bvSeen(d){const c=custById(d.id);const ids=S.customers.filter(x=>x.bolag&&x.bolag.varning).map(x=>x.id);S.customers.forEach(x=>{if(x.bolag&&x.bolag.varning)x.bolag.sett=1});save();ACT.visaKunder({id:ids.join(','),txt:'varning hos Bolagsverket'});if(c&&ids.length>1){S.ui.open=c.id;render()}}
 });
 /* tillämpa / hoppa över */
 function enrApply(id,undo,nejRest){const c=custById(id),f=S.forslag[id];if(!c||!f)return 0;const sel=enrSel(id),before={};let n=0;
@@ -1457,7 +1460,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='6.1';
+const APPV='6.2';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -2074,9 +2077,9 @@ function fgasBanner(steps){
   const later=kuLog.some(x=>x.agId===k.agId&&x.datum>k.datum);
   if(/^Läcka påvisad och åtgärdad/.test(k.res||'')&&!later){const lim=addMonths(k.datum,1);if(!rows.some(r=>r.g.agId===k.agId&&r.lim<=lim))rows.push({g:{kund:k.kund,kundId:k.kundId,agId:k.agId,datum:k.datum},lim,late:t>lim})}
   else if(/^Läcka påvisad – åtgärd återstår/.test(k.res||'')&&!later)open2.push(k)});
- if(open2.length)steps.push({c:'bad',t:`Läcka påvisad – åtgärd återstår (${open2.length})`,d:open2.slice(0,4).map(k=>`${esc(k.kund)} – ${esc(k.aggregat||'aggregat')} (${esc(k.datum)})`).join('<br>')+'<br>Reparera läckan och registrera en ny kontroll. Efter reparation ska en uppföljande kontroll göras inom en månad.',b:['Visa kunder','tab','kunder']});
+ if(open2.length)steps.push({c:'bad',t:`Läcka påvisad – åtgärd återstår (${open2.length})`,d:open2.slice(0,4).map(k=>`${esc(k.kund)} – ${esc(k.aggregat||'aggregat')} (${esc(k.datum)})`).join('<br>')+'<br>Reparera läckan och registrera en ny kontroll. Efter reparation ska en uppföljande kontroll göras inom en månad.',b:['Visa kunder','visaKunder',open2.map(k=>k.kundId).join(',')]});
  if(rows.length){const late=rows.some(r=>r.late);
-  steps.push({c:late?'bad':'warn',t:`Uppföljande läckagekontroll efter reparation (${rows.length})`,d:rows.slice(0,4).map(r=>`${esc(r.g.kund)} – ${esc(((custById(r.g.kundId)||{aggregat:[]}).aggregat.find(a=>a.id===r.g.agId)||{}).namn||'aggregat')}: senast ${r.lim}${r.late?' (försenad)':''}`).join('<br>')+'<br>Enligt förordning (EU) 2024/573 ska effektiviteten av en läckagereparation kontrolleras inom en månad.',b:['Visa kunder','tab','kunder']})}
+  steps.push({c:late?'bad':'warn',t:`Uppföljande läckagekontroll efter reparation (${rows.length})`,d:rows.slice(0,4).map(r=>`${esc(r.g.kund)} – ${esc(((custById(r.g.kundId)||{aggregat:[]}).aggregat.find(a=>a.id===r.g.agId)||{}).namn||'aggregat')}: senast ${r.lim}${r.late?' (försenad)':''}`).join('<br>')+'<br>Enligt förordning (EU) 2024/573 ska effektiviteten av en läckagereparation kontrolleras inom en månad.',b:['Visa kunder','visaKunder',rows.map(r=>r.g.kundId).join(',')]})}
  const cu=S.settings.certUtgar;
  if(cu){const dd=daysBetween(t,cu);if(dd<0)steps.push({c:'bad',t:'Ditt F-gascertifikat har gått ut',d:`Utgick ${esc(cu)}. Förnya innan du utför arbeten.`,b:['Inställningar','tab','installningar']});
   else if(dd<=60)steps.push({c:'warn',t:`F-gascertifikatet går ut om ${dd} dagar`,d:`Utgår ${esc(cu)}.`,b:['Inställningar','tab','installningar']})}
