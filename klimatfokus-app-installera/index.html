@@ -322,7 +322,7 @@ function render(){
  $('#sidefoot').innerHTML=`Data sparas lokalt i den här webbläsaren.<br>${lb===null?'<b style="color:var(--bad)">Ingen backup tagen ännu</b>':lb>7?`<b style="color:var(--warn)">Senaste backup: ${lb} dagar sedan</b>`:`Senaste backup: ${lb===0?'idag':lb+' d sedan'}`}`;
  $('#topact').innerHTML=`<button class="btn sm pri" id="enrchip" data-act="enrichOpen" style="${ENR.running?'':'display:none'}">🔎 Söker ${Math.min(ENR.i+1,ENR.queue.length)}/${ENR.queue.length}</button><button class="btn sm" data-act="impOpen">📥<span class="tl"> Från fil</span></button><button class="btn sm" data-act="backup">💾<span class="tl"> Backup</span></button><button class="btn sm pri" data-act="newInv">+ Faktura</button>`;
  const v=$('#view');const st=v.scrollTop;
- v.innerHTML=({idag:vIdag,kunder:vKunder,fakturor:vFakturor,jobb:()=>injectTop(vJobb(),plCard()+kjCard()),gastuber:()=>injectTop(vTubes(),avfCard()+matCard()),ekonomi:()=>injectTop(vEkonomi(),progCard()),personal:vPersonal,installningar:vSet})[S.ui.tab]();
+ v.innerHTML=({idag:()=>injectTop(vIdag(),kjQuick()),kunder:vKunder,fakturor:vFakturor,jobb:()=>injectTop(vJobb(),kjQuick()+plCard()+kjCard()),gastuber:()=>injectTop(vTubes(),avfCard()+matCard()),ekonomi:()=>injectTop(vEkonomi(),progCard()),personal:vPersonal,installningar:vSet})[S.ui.tab]();
  try{setGroup()}catch(e){}try{startHook()}catch(e){}
  v.scrollTop=st}
 
@@ -395,7 +395,7 @@ function custDetail(c){const ag=c.aggregat||[],an=anlaggningar(c);
  <div class="row sm"><div class="sp"><div><b>${esc(c.kontakt||'Ingen kontaktperson')}</b>${c.telefon?` · <a href="tel:${esc(c.telefon)}">${esc(c.telefon)}</a>`:''}${telExtra(c)}${c.epost?` · <a href="mailto:${esc(c.epost)}">${esc(c.epost)}</a>`:''}</div>
  <div class="mut">${esc([c.adress,[c.postnr,c.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ')||'Adress saknas')}${c.adress?` · <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([c.adress,c.postnr,c.ort].join(' '))}">Navigera</a>`:''}</div>
  <div class="mut">Avtal: ${esc(c.avtal||'Inget avtal')}${c.anteckning?` · ${esc(c.anteckning)}`:''}</div>${custExtra(c)}${offList(c)}${dokList(c)}</div></div>
- <div class="row"><button class="btn sm ok" data-act="rojOpen" data-c="${c.id}">🧹 Röj-i-röran</button><button class="btn sm pri" data-act="newInv" data-c="${c.id}">Faktura</button><button class="btn sm" data-act="newJob" data-c="${c.id}">Jobb</button><button class="btn sm" data-act="offert" data-c="${c.id}">Offert / avtal</button><button class="btn sm" data-act="mailCust" data-c="${c.id}">✉ Mail</button><button class="btn sm" data-act="kontrollRapport" data-c="${c.id}">📄 Kontrollrapport</button><button class="btn sm" data-act="fgasOpen" data-id="${c.id}">🧪 F-gasjournal</button><button class="btn sm" data-act="gevNew" data-id="${c.id}">+ Gashändelse</button><button class="btn sm" data-act="editCust" data-id="${c.id}">Redigera</button><button class="btn sm bad" data-act="delCust" data-id="${c.id}">Ta bort</button></div>
+ <div class="row"><button class="btn sm ok" data-act="rojOpen" data-c="${c.id}">🧹 Röj-i-röran</button><button class="btn sm pri" data-act="newInv" data-c="${c.id}">Faktura</button><button class="btn sm" data-act="newJob" data-c="${c.id}">Jobb</button><button class="btn sm" data-act="kjDit" data-c="${c.id}">🚗 Kör dit</button><button class="btn sm" data-act="offert" data-c="${c.id}">Offert / avtal</button><button class="btn sm" data-act="mailCust" data-c="${c.id}">✉ Mail</button><button class="btn sm" data-act="kontrollRapport" data-c="${c.id}">📄 Kontrollrapport</button><button class="btn sm" data-act="fgasOpen" data-id="${c.id}">🧪 F-gasjournal</button><button class="btn sm" data-act="gevNew" data-id="${c.id}">+ Gashändelse</button><button class="btn sm" data-act="editCust" data-id="${c.id}">Redigera</button><button class="btn sm bad" data-act="delCust" data-id="${c.id}">Ta bort</button></div>
  ${csec(c,'upp','Uppföljning & svar',statusBadge(c)+((c.aterkom&&c.aterkom<=today()&&!CLOSED.includes(c.status))?badge('Följ upp','warn'):''),followCard(c))}
  ${csec(c,'ag','Aggregat & köldmedium ('+ag.length+')',(()=>{const ks2=ag.map(kontroll);return ks2.some(k=>k.st==='forfallen')?badge('Kontroll förfallen','bad'):ks2.some(k=>k.st==='snart')?badge('Kontroll snart','warn'):ks2.some(k=>k.st==='saknas')?badge('Datum saknas','info'):''})(),`<div class="row" style="margin-bottom:8px"><span class="sp"></span><button class="btn sm ok" data-act="plate" data-id="${c.id}">📷 Fota typskylt (AI)</button><button class="btn sm" data-act="newAg" data-id="${c.id}">+ Manuellt</button></div>
  ${an.filter(a=>a.gransfall).map(a=>`<div class="step warn" style="margin-bottom:8px"><div>⚖️</div><div class="sm"><b>${esc(a.namn)}: gränsfall för 14 ton.</b> Alla aggregat ger ${num(a.t)} ton CO₂e, men bara ${num(a.t5)} ton räknat på aggregat som omfattas av läckagekontroll (minst 5 ton, slutna minst 10 ton). Fråga kommunens miljökontor om de små aggregaten ska räknas med. Gäller det, är årsrapport krävd senast 31 mars.</div></div>`).join('')}
@@ -1460,7 +1460,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='6.4';
+const APPV='6.5';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -1779,7 +1779,7 @@ Object.assign(ACT,{
 
 /* ===== M. Synk mellan enheter via Google Drive ===== */
 const CORE_COLS=['customers','fakturor','jobb','gastuber','gasLogg','kontrollLogg'],SYNC_COLS=[...CORE_COLS,'utgifter','verifikat','anstallda','lonespec','moten','godkannanden','avfall','plPlatser','plLogg','artiklar','lagerLogg','resor'];
-const LOCAL_ONLY=['gemini','brave','gClientId','bvId','bvSecret'];
+const LOCAL_ONLY=['gemini','brave','gClientId','bvId','bvSecret','mapsKey'];
 const DRIVE_FOLDER='Klimatfokus',DRIVE_FILE='klimatfokus-data.json',SCOPE='https://www.googleapis.com/auth/drive.file';
 const API='https://www.googleapis.com/drive/v3',UPL='https://www.googleapis.com/upload/drive/v3';
 const sy=()=>{const m=S.meta;m.sync=m.sync||{};const y=m.sync;y.dev=y.dev||uid();y.st=y.st||{};y.tomb=y.tomb||{};y.h=y.h||{};
@@ -3497,7 +3497,7 @@ function kjCard(){const s=S.settings,ar=today().slice(0,4),R=resaSum(ar),t=today
  ${jt.length?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><span class="sm">Dagens jobb:</span>${jt.map(j=>{const c=custById(j.kundId);const har=(S.resor||[]).some(r=>resaAktiv(r)&&r.jobbId===j.id);return`<button class="btn sm ${har?'':'pri'}" data-act="resaJob" data-id="${j.id}">${har?'✓ ':''}Resa till ${esc(c?c.namn:'kund')}</button>`}).join('')}</div>`:''}
  <div class="grid g4" style="margin-top:8px"><div><div class="xs mut">Tjänstekörning</div><div class="b">${num(R.tj,0)} km</div></div><div><div class="xs mut">Privat körning</div><div class="b">${num(R.pr,0)} km</div></div><div><div class="xs mut">${milSats()?'Skattefri milersättning':'Antal resor'}</div><div class="b">${milSats()?kr(R.mil):R.l.length}</div></div><div><div class="xs mut">Mätarställning 1 jan / 31 dec</div><div class="b">${bilAr.start!==undefined&&bilAr.start!==''?num(bilAr.start,0):'–'} / ${bilAr.slut!==undefined&&bilAr.slut!==''?num(bilAr.slut,0):'–'}</div></div></div>
  ${sen.length?`<div class="scroll" style="margin-top:8px"><table class="rws" style="width:100%"><tr><th>Datum</th><th>Från → till</th><th>Ärende</th><th class="right">km</th><th></th></tr>${sen.map(r=>`<tr><td>${esc(r.datum)}<div class="xs mut">${esc(r.start||'')}–${esc(r.slut||'')}</div></td><td>${esc(r.fran)} → ${esc(r.till)}</td><td>${r.typ==='privat'?badge('Privat'):esc(r.syfte||'')}${r.src?' '+badge(r.src,'info'):''}</td><td class="right">${num(resaKm(r),0)}</td><td><button class="btn sm" data-act="resaEdit" data-id="${r.id}">Ändra</button></td></tr>`).join('')}</table></div>`:'<div class="sm mut" style="margin-top:8px">Inga resor registrerade i år.</div>'}
- <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="kjReport" data-id="${ar}">📄 Körjournal ${ar}</button><button class="btn sm" data-act="kjCsv" data-id="${ar}">⬇ CSV</button><button class="btn sm" data-act="kjMat" data-id="${ar}">Mätarställning</button><button class="btn sm" data-act="kfrOpen">📥 Från KF Resor</button><button class="btn sm" data-act="kfrKunder">⬇ Kunder till KF Resor</button></div><details style="margin-top:10px"><summary class="sm"><b>Inställningar för körjournal</b></summary><div class="grid g3" style="margin-top:8px">${inp('Registreringsnummer','bilReg',s.bilReg||'',{a:'data-s'})}${sel('Bil','bilTyp',s.bilTyp||'egen',BIL_TYP.map(b=>[b[0],b[1]]),{a:'data-s'})}${inp('Startadress (hem/firma)','kjHem',s.kjHem||'',{a:'data-s'})}</div><div class="xs mut" style="margin-top:6px">KF Resor (Android) loggar resorna automatiskt med GPS. Spara en backup i KF Resor och läs in den här med <b>Från KF Resor</b> – då finns allt på ett ställe. Milersättning 2026 enligt Skatteverket: egen bil 25 kr/mil, förmånsbil 12 kr/mil, förmånsbil helt el 9,50 kr/mil.</div></details></div>`}
+ <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="kjReport" data-id="${ar}">📄 Körjournal ${ar}</button><button class="btn sm" data-act="kjCsv" data-id="${ar}">⬇ CSV</button><button class="btn sm" data-act="kjMat" data-id="${ar}">Mätarställning</button><button class="btn sm" data-act="kfrOpen">📥 Från KF Resor</button><button class="btn sm" data-act="kfrKunder">⬇ Kunder till KF Resor</button></div><details style="margin-top:10px"><summary class="sm"><b>Inställningar för körjournal</b></summary><div class="grid g3" style="margin-top:8px">${inp('Registreringsnummer','bilReg',s.bilReg||'',{a:'data-s'})}${sel('Bil','bilTyp',s.bilTyp||'egen',BIL_TYP.map(b=>[b[0],b[1]]),{a:'data-s'})}${inp('Startadress (hem/firma)','kjHem',s.kjHem||'',{a:'data-s'})}${inp('Google Maps-nyckel (valfri, visar karta)','mapsKey',s.mapsKey||'',{a:'data-s',t:'password'})}${area('Egna platser – en per rad: Namn; adress; postnr; ort','kjPlatser',s.kjPlatser||'',{a:'data-s',w:'f2',rows:3})}</div><div class="xs mut" style="margin-top:6px"><b>Kör till / Framme:</b> säg kundens namn så öppnas Google Maps. När du parkerar och trycker Framme loggas resan direkt med närmaste kund eller grossist och kilometer längs vägen (OpenStreetMap). Grossister som redan finns: Ahlsell, Dahl, Kylma och Refrico i Stockholm. Kartnyckeln (Maps Embed API) är gratis – utan den fungerar allt utom kartan i appen.</div><div class="xs mut" style="margin-top:6px">KF Resor (Android) loggar resorna automatiskt med GPS. Spara en backup i KF Resor och läs in den här med <b>Från KF Resor</b> – då finns allt på ett ställe. Milersättning 2026 enligt Skatteverket: egen bil 25 kr/mil, förmånsbil 12 kr/mil, förmånsbil helt el 9,50 kr/mil.</div></details></div>`}
 function resaOpen(r0,pre){const isNew=!r0,s=S.settings,d=r0?JSON.parse(JSON.stringify(r0)):{id:uid(),datum:today(),start:'',slut:'',fran:s.kjHem||[s.adress,s.ort].filter(Boolean).join(', '),till:'',syfte:'',kundId:'',jobbId:'',matStart:sistaMat(),matSlut:'',km:'',typ:'tjanst',...(pre||{})};
  openModal({title:isNew?'Ny resa':'Ändra resa '+d.datum,wide:true,kind:'resa',draft:d,isNew,orig:r0,
   body(){const d=this.draft,km=resaKm(d);return`${!isNew?'<div class="step info"><div>🔒</div><div class="sm">Sparade resor ändras inte i efterhand. En ändring sparas som en ny version och den gamla finns kvar i loggen – så som Skatteverket vill.</div></div>':''}
@@ -3519,7 +3519,7 @@ Object.assign(ACT,{
  resaEdit(d){const r=(S.resor||[]).find(x=>x.id===d.id);if(r)resaOpen(r)},
  resaSave(){const d=M.draft;if(!d.datum||!String(d.fran||'').trim()||!String(d.till||'').trim())return toast('Fyll i datum, från och till','bad');if(d.typ!=='privat'&&!String(d.syfte||'').trim())return toast('Skriv ärendet för tjänsteresan','bad');
   if(d.matStart!==''&&d.matSlut!==''&&+d.matSlut<+d.matStart)return toast('Mätarställningen vid slut är lägre än vid start','bad');if(!(resaKm(d)>0))return toast('Ange mätarställningar eller körd sträcka','bad');
-  S.resor=S.resor||[];const now=new Date().toISOString();if(M.isNew){d.skapad=now;S.resor.push(d);auditAdd('Körjournal',`Resa ${d.datum} ${d.fran} → ${d.till} (${num(resaKm(d),0)} km)`)}
+  S.resor=S.resor||[];const now=new Date().toISOString();if(M.isNew){delete d.kjAkt;d.skapad=now;S.resor.push(d);auditAdd('Körjournal',`Resa ${d.datum} ${d.fran} → ${d.till} (${num(resaKm(d),0)} km)`)}
   else{const o=S.resor.find(x=>x.id===M.orig.id);const n={...d,id:uid(),rattar:o.id,skapad:now};o.ersatt=n.id;S.resor.push(n);auditAdd('Körjournal',`Resa ${o.datum} ändrad (ny version)`)}save();closeModal();render();toast('Resan är sparad','ok')},
  async resaVoid(){const o=(S.resor||[]).find(x=>x.id===M.orig.id);if(!o)return;const why=prompt('Varför ska resan makuleras?');if(!why)return;o.makulerad=new Date().toISOString();o.makOrsak=why;save();auditAdd('Körjournal',`Resa ${o.datum} makulerad: ${why}`);closeModal();render()},
  kjMat(d){const ar=d.id||today().slice(0,4),b=bilArOf(ar);openModal({title:'Mätarställning '+ar,kind:'kjmat',ar,draft:{start:b.start??'',slut:b.slut??''},body(){const d=this.draft;return`<div class="grid g2">${inp('1 januari (km)','start',d.start,{n:1})}${inp('31 december (km)','slut',d.slut,{n:1})}</div>`},foot:()=>'<button class="btn" data-act="close">Avbryt</button><button class="btn pri" data-act="kjMatSave">Spara</button>'})},
@@ -4513,6 +4513,95 @@ function pkgOpen(){const ys=sieYears();
 Object.assign(ACT,{pkgOpen(){pkgOpen()},
  async revDl(){const ar=M.draft.ar;toast('Skapar paket…');try{const r=await revBuild(ar);dlFile(`underlag-redovisning-${ar}-${today()}.zip`,r.blob,'application/zip');toast(`Paket med ${r.n} filer nedladdat`,'ok')}catch(e){toast('Kunde inte skapa paketet: '+(e.message||e),'bad')}}});
 
+/* ===== AE. Kör till kund (röst + Google Maps) och Framme (närmaste kund/grossist, km längs vägen, loggas direkt) ===== */
+const GROSS=[
+ ['Ahlsell','Stockholm City','Sveavägen 163','113 46','Stockholm'],['Ahlsell','Årsta','Älvkällevägen 4','120 40','Årsta'],['Ahlsell','Bromma','Archimedesvägen 1-3','168 66','Bromma'],
+ ['Ahlsell','Gärdet','Tegeluddsvägen 82','115 28','Stockholm'],['Ahlsell','Häggvik','Hammarbacken 6 B','191 49','Sollentuna'],['Ahlsell','Spånga','Finspångsgatan 52','163 53','Spånga'],
+ ['Ahlsell','Kungens Kurva','Tangentvägen 3','141 75','Kungens Kurva'],['Ahlsell','Nacka','Vattenverksvägen 10','131 41','Nacka'],['Ahlsell','Täby','Hantverkarvägen 5','187 66','Täby'],
+ ['Ahlsell','Haninge','Vendelsövägen 19','136 44','Handen'],['Ahlsell','Södertälje','Bovallsvägen 7','152 42','Södertälje'],['Ahlsell','Arlandastad','Servogatan 16','195 60','Arlandastad'],
+ ['Dahl','Bromma','Bryggerivägen 5A','168 67','Bromma'],['Dahl','Stockholm City','Sveavägen 159','113 46','Stockholm'],['Dahl','Haninge','Nynäsvägen 3A','136 47','Handen'],
+ ['Dahl','Huddinge','Novavägen 36A','141 44','Huddinge'],['Dahl','Kallhäll','Kaminvägen 1','176 77','Järfälla'],['Dahl','Sköndal','Vinthundsvägen 157','128 62','Sköndal'],
+ ['Dahl','Södermalm','Malmgårdsvägen 63','116 38','Stockholm'],['Dahl','Södertälje','Åkerivägen 20','152 42','Södertälje'],['Dahl','Täby','Mätslingan 23','187 66','Täby'],
+ ['Dahl','Upplands Väsby','Släntvägen 4','194 61','Upplands Väsby'],
+ ['Kylma','Stockholm N (Spånga)','Fagerstagatan 29','163 53','Spånga'],['Kylma','Stockholm S (Hägersten)','Västbergavägen 43','126 30','Hägersten'],
+ ['Refrico','Stockholm (Hägersten)','Västbergavägen 43','126 30','Hägersten']];
+/* Platser = kunder + grossister + egna platser (Inställningar: "Namn; adress; postnr; ort" per rad) */
+function kjPlatser(){const out=S.customers.filter(c=>c.typ!=='privat'||c.adress).map(c=>({id:c.id,namn:c.namn,adress:c.anlAdress||c.adress||'',postnr:c.postnr||'',ort:c.ort||'',kund:c,typ:'kund',geo:c.geo}));
+ const g=S.meta.kjGeo=S.meta.kjGeo||{};
+ GROSS.forEach(([k,f,a,p,o])=>{const id='g:'+k+':'+f;out.push({id,namn:k+' '+f,kedja:k,adress:a,postnr:p,ort:o,typ:'grossist',geo:g[id]})});
+ String(S.settings.kjPlatser||'').split('\n').map(l=>l.split(';').map(x=>x.trim())).filter(x=>x[0]&&x[1]).forEach(([n,a,p,o])=>{const id='p:'+n;out.push({id,namn:n,adress:a,postnr:p||'',ort:o||'',typ:'plats',geo:g[id]})});
+ return out}
+const kjAdr=p=>[p.adress,[p.postnr,p.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+const kjN=s=>String(s||'').toLowerCase().replace(/bostadsrättsföreningen|bostadsrättsförening|brf\.?/g,'brf ').replace(/[^a-z0-9åäöéü ]/g,' ').replace(/\s+/g,' ').trim();
+function kjDice(a,b){if(!a||!b)return 0;if(a===b)return 1;const bg=s=>{const m=new Map();for(let i=0;i<s.length-1;i++){const k=s.slice(i,i+2);m.set(k,(m.get(k)||0)+1)}return m};const A=bg(a),B=bg(b);let n=0;A.forEach((v,k)=>{n+=Math.min(v,B.get(k)||0)});return 2*n/Math.max(1,a.length+b.length-2)}
+function kjMatch(q,limit=6){const t=kjN(String(q||'').replace(/^(kör|åk|navigera|vägbeskrivning|ta mig)( till)?\s+/i,''));if(!t)return[];const tw=t.split(' ').filter(w=>w.length>1&&w!=='brf');
+ return kjPlatser().map(p=>{const n=kjN(p.namn),extra=kjN([p.adress,p.ort,p.kund&&p.kund.kontakt].filter(Boolean).join(' '));
+  let s=Math.max(kjDice(t,n),kjDice(t,extra)*.8);const hit=tw.filter(w=>n.includes(w)).length;if(tw.length&&hit)s=Math.max(s,.45+.5*hit/tw.length);if(n.startsWith(t))s=Math.max(s,.95);
+  return{p,s}}).filter(x=>x.s>.42).sort((a,b)=>b.s-a.s).slice(0,limit)}
+/* GPS, adressuppslag (OpenStreetMap) och vägsträcka (OSRM) – gratis, ingen nyckel */
+function kjPos(){return new Promise((res,rej)=>{if(!navigator.geolocation)return rej(new Error('Telefonen ger ingen position'));navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy}),e=>rej(new Error(e.code===1?'Appen fick inte använda platsen – tillåt plats i webbläsaren':'Kunde inte hämta position')),{enableHighAccuracy:true,timeout:15000,maximumAge:5000})})}
+let _kjNomT=0;async function kjNom(url){const w=1100-(Date.now()-_kjNomT);if(w>0)await sleep(w);_kjNomT=Date.now();const r=await fetch('https://nominatim.openstreetmap.org/'+url+'&accept-language=sv',{headers:{Accept:'application/json'}});if(!r.ok)throw new Error('Adressuppslag '+r.status);return r.json()}
+async function kjGeocode(p){if(p.geo&&p.geo.lat)return p.geo;const a=kjAdr(p);if(!p.adress)return null;
+ const j=await kjNom(`search?format=jsonv2&limit=1&countrycodes=se&q=${encodeURIComponent(a)}`);const h=j&&j[0];if(!h)return null;const geo={lat:+h.lat,lon:+h.lon,t:today()};
+ if(p.kund){p.kund.geo=geo}else{(S.meta.kjGeo=S.meta.kjGeo||{})[p.id]=geo}p.geo=geo;save();return geo}
+async function kjReverse(pos){try{const j=await kjNom(`reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${pos.lat}&lon=${pos.lon}`),a=j&&j.address||{};
+ return{gata:[a.road,a.house_number].filter(Boolean).join(' '),road:a.road||'',nr:a.house_number||'',postnr:(a.postcode||'').replace(/\s/g,''),ort:a.city||a.town||a.village||a.suburb||a.municipality||'',text:[[a.road,a.house_number].filter(Boolean).join(' '),a.city||a.town||a.village||a.suburb||''].filter(Boolean).join(', ')||j.display_name||''}}catch(e){return null}}
+const kjHav=(a,b)=>{const R=6371e3,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dn=r(b.lon-a.lon),h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+async function kjRouteKm(a,b){try{const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false`);const j=await r.json();const m=j&&j.routes&&j.routes[0]&&j.routes[0].distance;if(m>0)return{km:Math.round(m/100)/10,src:'vägsträcka (OSRM)'}}catch(e){}
+ return{km:Math.round(kjHav(a,b)*1.3/100)/10,src:'fågelvägen ×1,3'}}
+/* Närmaste kund/grossist där du parkerat: 1) planerad destination, 2) kända koordinater, 3) adressen där du står */
+async function kjNearest(pos,rev){const L=kjPlatser(),hits=[];
+ L.forEach(p=>{if(p.geo&&p.geo.lat){const d=kjHav(pos,p.geo);if(d<450)hits.push({p,d,how:'plats'})}});
+ if(rev&&rev.road){const rn=kjN(rev.road),nr=parseInt(rev.nr)||0;
+  L.forEach(p=>{const m=/^(.*?)(\d+)/.exec(kjN(p.adress));if(!m)return;const road=m[1].trim(),n2=+m[2];if(road&&(road===rn||kjDice(road,rn)>.85)&&(!rev.postnr||!p.postnr||p.postnr.replace(/\s/g,'')===rev.postnr||Math.abs(n2-nr)<=6)){const d=nr?Math.abs(n2-nr)*15:120;if(!hits.some(h=>h.p.id===p.id))hits.push({p,d,how:'adress'})}})}
+ return hits.sort((a,b)=>a.d-b.d)}
+const kjTid=()=>{const n=new Date();return String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')};
+function kjMapsUrl(p){const a=kjAdr(p)||p.namn;return'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+encodeURIComponent(a)}
+function kjStartFrom(){const s=S.meta.kjSist;if(s&&s.datum===today()&&s.lat)return s;return null}
+/* Starta resa mot en plats och öppna Maps (anropas från en knapp – krävs för att Maps ska få öppnas) */
+function kjGo(p){const w=window.open(kjMapsUrl(p),'_blank');if(!w)location.href=kjMapsUrl(p);
+ const prev=kjStartFrom(),a={till:p.id,namn:p.namn,adress:kjAdr(p),typ:p.typ,kundId:p.kund?p.kund.id:'',datum:today(),start:kjTid(),from:prev?{lat:prev.lat,lon:prev.lon,text:prev.text}:null};S.meta.kjAktiv=a;save();render();
+ kjPos().then(async pos=>{const A=S.meta.kjAktiv;if(!A||A!==a)return;if(!A.from||kjHav(A.from,pos)>300){const rv=await kjReverse(pos);A.from={lat:pos.lat,lon:pos.lon,text:rv&&rv.text||''}}save()}).catch(()=>{});
+ kjGeocode(p).catch(()=>{})}
+/* Framme: loggar resan direkt */
+async function kjFramme(){const A=S.meta.kjAktiv;toast('Hämtar position…');let pos;try{pos=await kjPos()}catch(e){return toast(e.message,'bad')}
+ const rev=await kjReverse(pos),near=await kjNearest(pos,rev);let dest=near[0]?near[0].p:null;
+ if(A){const pl=kjPlatser().find(x=>x.id===A.till);if(pl){const g=pl.geo||await kjGeocode(pl).catch(()=>null);if(!g||kjHav(pos,g)<600)dest=pl}}
+ const from=(A&&A.from)||kjStartFrom()||null,fromText=from&&from.text||(A&&A.from&&A.from.text)||S.settings.kjHem||[S.settings.adress,S.settings.ort].filter(Boolean).join(', ');
+ let km=null;if(from&&from.lat)km=await kjRouteKm(from,pos);
+ if(!dest||!km){S.meta.kjSist={datum:today(),lat:pos.lat,lon:pos.lon,text:rev&&rev.text||'',tid:kjTid()};const pre={datum:today(),start:(A&&A.start)||'',slut:kjTid(),fran:fromText,till:dest?kjAdr(dest):(rev&&rev.text||''),syfte:dest?(dest.typ==='grossist'?'Materialinköp':'Kundbesök'):'',kundId:dest&&dest.kund?dest.kund.id:'',km:km?km.km:'',matStart:'',kjAkt:1};
+  delete S.meta.kjAktiv;save();resaOpen(null,pre);toast(dest?'Startpunkt saknas – fyll i kilometer':'Ingen kund eller grossist i närheten – välj själv',dest?'':'bad');return}
+ const c=dest.kund,job=c?S.jobb.find(j=>j.kundId===c.id&&j.datum===today()):null;
+ const r={id:uid(),datum:(A&&A.datum)||today(),start:(A&&A.start)||'',slut:kjTid(),fran:fromText,till:kjAdr(dest)||rev&&rev.text||dest.namn,typ:'tjanst',syfte:dest.typ==='grossist'?'Materialinköp '+dest.namn:(job&&job.typ?job.typ:'Kundbesök')+(c?' – '+c.namn:' – '+dest.namn),kundId:c?c.id:'',jobbId:job?job.id:'',matStart:'',matSlut:'',km:km.km,kmKalla:km.src,src:'GPS',skapad:new Date().toISOString(),gps:{fran:from&&from.lat?{lat:+from.lat.toFixed(5),lon:+from.lon.toFixed(5)}:null,till:{lat:+pos.lat.toFixed(5),lon:+pos.lon.toFixed(5)}}};
+ S.resor=S.resor||[];S.resor.push(r);auditAdd('Körjournal',`Resa ${r.datum} ${r.fran} → ${dest.namn} (${num(r.km,1)} km, ${km.src})`);
+ S.meta.kjSist={datum:today(),lat:pos.lat,lon:pos.lon,text:kjAdr(dest)||rev&&rev.text||'',tid:r.slut};delete S.meta.kjAktiv;save();render();
+ toast(`Loggat: ${dest.namn} · ${num(r.km,1)} km`,'ok');S.ui.kjSenast=r.id}
+function kjQuick(){const A=S.meta.kjAktiv,L=S.ui.kjSenast&&(S.resor||[]).find(r=>r.id===S.ui.kjSenast);
+ const map=A&&S.settings.mapsKey?`<iframe title="Karta" loading="lazy" style="width:100%;height:180px;border:0;border-radius:10px;margin-top:8px" referrerpolicy="no-referrer-when-downgrade" src="https://www.google.com/maps/embed/v1/${A.from&&A.from.lat?`directions?origin=${A.from.lat},${A.from.lon}&destination=${encodeURIComponent(A.adress||A.namn)}&mode=driving`:`place?q=${encodeURIComponent(A.adress||A.namn)}`}&key=${encodeURIComponent(S.settings.mapsKey)}"></iframe>`:'';
+ return`<div class="card" style="padding:12px 14px">${A?`<div class="row" style="flex-wrap:wrap;gap:8px"><div class="sp"><div class="b">🚗 På väg till ${esc(A.namn)}</div><div class="xs mut">Start ${esc(A.start)}${A.from&&A.from.text?' från '+esc(A.from.text):''}</div></div><button class="btn" data-act="kjMaps">Maps</button><button class="btn pri" data-act="kjFramme">📍 Framme</button><button class="btn sm" data-act="kjAvbryt">Avbryt</button></div>${map}`
+  :`<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn pri" data-act="kjOpen">🎤 Kör till…</button><button class="btn" data-act="kjFramme">📍 Framme – logga resan</button>${L?`<span class="xs mut sp">Senast: ${esc(L.till)} · ${num(resaKm(L),1)} km <a href="#" data-act="resaEdit" data-id="${L.id}">Ändra</a></span>`:''}</div>`}</div>`}
+const KJ={rec:null,listening:false};
+function kjOpen(pre){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ openModal({title:'Kör till…',kind:'kj',draft:{q:pre||''},
+  body(){const q=this.draft.q,m=kjMatch(q);return`${SR?`<div style="text-align:center;margin:4px 0 12px"><button class="btn ${KJ.listening?'bad':'pri'}" style="font-size:22px;padding:16px 26px;border-radius:999px" data-act="kjMic">${KJ.listening?'⏹ Lyssnar…':'🎤 Säg kundens namn'}</button></div>`:'<div class="xs mut" style="margin-bottom:8px">Röststyrning finns inte i den här webbläsaren – använd mikrofonen på tangentbordet.</div>'}
+  <input id="kjQ" placeholder="Kund, grossist eller adress…" value="${esc(q)}" autocomplete="off" style="width:100%">
+  <div style="display:grid;gap:8px;margin-top:10px">${m.length?m.map((x,i)=>`<button class="btn ${i===0&&x.s>.7?'pri':''}" style="text-align:left;display:block;padding:10px 12px" data-act="kjPick" data-id="${esc(x.p.id)}"><div class="b">${x.p.typ==='grossist'?'🏬 ':x.p.typ==='plats'?'📌 ':'🏢 '}${esc(x.p.namn)}</div><div class="xs ${i===0&&x.s>.7?'':'mut'}">${esc(kjAdr(x.p)||'Adress saknas – Maps söker på namnet')}</div></button>`).join(''):(q?'<div class="sm mut">Ingen träff. Prova en del av namnet eller adressen.</div>':'<div class="sm mut">Tryck på mikrofonen och säg t.ex. "Brf Solgläntan" eller "Ahlsell Bromma".</div>')}</div>`},
+  foot(){return'<button class="btn" data-act="close">Stäng</button>'}});
+ setTimeout(()=>{const i=$('#kjQ');if(i&&!SR)i.focus()},30)}
+document.addEventListener('input',e=>{if(e.target&&e.target.id==='kjQ'&&M&&M.kind==='kj'){const i=e.target;M.draft.q=i.value;const pos=i.selectionStart;renderModal();const j=$('#kjQ');if(j){j.focus();try{j.setSelectionRange(pos,pos)}catch(x){}}}});
+Object.assign(ACT,{
+ kjOpen(){kjOpen('')},
+ kjMic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;if(KJ.listening&&KJ.rec){KJ.rec.stop();return}
+  const r=new SR();KJ.rec=r;r.lang='sv-SE';r.interimResults=true;r.maxAlternatives=5;KJ.listening=true;renderModal();
+  r.onresult=e=>{const res=e.results[e.results.length-1];let best=res[0].transcript,bs=-1;if(res.isFinal){for(let i=0;i<res.length;i++){const m=kjMatch(res[i].transcript,1);const s=m[0]?m[0].s:0;if(s>bs){bs=s;best=res[i].transcript}}}if(M&&M.kind==='kj'){M.draft.q=best;renderModal()}};
+  r.onerror=e=>{KJ.listening=false;if(M&&M.kind==='kj')renderModal();if(e.error==='not-allowed')toast('Tillåt mikrofonen för klimatfokus.netlify.app','bad')};
+  r.onend=()=>{KJ.listening=false;if(M&&M.kind==='kj')renderModal()};try{r.start()}catch(e){KJ.listening=false;renderModal()}},
+ kjPick(d){const p=kjPlatser().find(x=>x.id===d.id);if(!p)return;closeModal();kjGo(p)},
+ kjDit(d){const c=custById(d.c||d.id);if(!c)return;const p=kjPlatser().find(x=>x.id===c.id)||{id:c.id,namn:c.namn,adress:c.anlAdress||c.adress||'',postnr:c.postnr||'',ort:c.ort||'',kund:c,typ:'kund'};kjGo(p)},
+ kjMaps(){const A=S.meta.kjAktiv;if(!A)return;const p=kjPlatser().find(x=>x.id===A.till)||{namn:A.namn,adress:A.adress};window.open(kjMapsUrl(p),'_blank')},
+ kjFramme(){kjFramme()},
+ kjAvbryt(){delete S.meta.kjAktiv;save();render()}
+});
 /* ===== AD. Arkiv i Drive: Arkiv/<år>/<kund>/<typ> – låsta filer, foton, kvitton, kontrollsummor ===== */
 const ARK='Arkiv',ARK_FTG='_Företaget',ARK_F5=['Kontrollrapport','F-gasrapport','Underrättelse','Fullmakt'],ARK_NOLOCK=['Offert'];
 const arkYears=typ=>ARK_NOLOCK.includes(typ)?0:ARK_F5.includes(typ)?5:7;
