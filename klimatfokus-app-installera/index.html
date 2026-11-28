@@ -230,7 +230,7 @@ const DEF_SET={foretag:'Klimatfokus Stockholm AB',orgnr:'',adress:'',postnr:'',o
  ranta:'Vid försenad betalning utgår dröjsmålsränta enligt räntelagen (referensränta + 8 procentenheter).',referens:'',
  certForetag:'',certPerson:'',tekniker:'',certKat:'Kategori I',
  timpris:1250,bil:595,fgasAdmin:1250,jourTim:1500,jourMin:2,raddning1:5000,raddning2:2000,avtal:DEF_AVTAL.map(a=>({...a})),paslag:30,gaspris:0,
- sniffUtgar:'',certUtgar:'',encOn:false,agFull:31.42,agSenior:10.21,agUng:20.81,agUngTak:25000,agUngFran:'2026-04-01',agUngTill:'2027-09-30',semPct:12,kLon:'7210',kLonFl:'7220',kAg:'7510',kSkatt:'2710',kAgSkuld:'2731',smsOn:false,smsFaktura:'Hej {namn}! Påminnelse från {foretag}: faktura {nummer} på {belopp} förföll {forfaller}. Betala till bankgiro {bg}, ange {ocr}. Har du redan betalat kan du bortse från detta.',smsJobb:'Hej {namn}! {foretag} kommer {datum} kl {tid}. Hör av dig om tiden inte passar. /{tekniker}',smsKontroll:'Hej {namn}! Er anläggning ({aggregat}) ska enligt F-gasreglerna ha läckagekontroll senast {datum}. Vill ni att {foretag} bokar in det? Svara här eller ring {tel}.',momsPeriod:'kvartal',kUtgMoms:'2640',kLev:'2440',kPriv:'2893',kKassa:'1910',lasDatum:'',refRanta:'',paminnAvgift:60,rotBegaranNr:1,sniffId:'',vagUtgar:'',vagId:'',tonlage:'rak',gemini:'',brave:'',kallor:['ddg','bing','osm','gemini','brave','sajt'],kKund:'1510',kRot:'1513',kBank:'1930',kMoms:'2610',kTj:'3041',kVara:'3001',kAvr:'3740',gClientId:'',vdNamn:'',driftNamn:'',beloppsGrans:10000,motesDag:15,certForetagUtgar:'',kUtm:'2750',avfMott:'',avfMottOrg:'',avfMottAdr:'',avfRegDatum:'',avfAnmDatum:''};
+ sniffUtgar:'',certUtgar:'',encOn:false,agFull:31.42,agSenior:10.21,agUng:20.81,agUngTak:25000,agUngFran:'2026-04-01',agUngTill:'2027-09-30',semPct:12,kLon:'7210',kLonFl:'7220',kAg:'7510',kSkatt:'2710',kAgSkuld:'2731',smsOn:false,smsFaktura:'Hej {namn}! Påminnelse från {foretag}: faktura {nummer} på {belopp} förföll {forfaller}. Betala till bankgiro {bg}, ange {ocr}. Har du redan betalat kan du bortse från detta.',smsJobb:'Hej {namn}! {foretag} kommer {datum} kl {tid}. Hör av dig om tiden inte passar. /{tekniker}',smsKontroll:'Hej {namn}! Er anläggning ({aggregat}) ska enligt F-gasreglerna ha läckagekontroll senast {datum}. Vill ni att {foretag} bokar in det? Svara här eller ring {tel}.',momsPeriod:'kvartal',kUtgMoms:'2640',kLev:'2440',kPriv:'2893',kKassa:'1910',lasDatum:'',refRanta:'',paminnAvgift:60,rotBegaranNr:1,sniffId:'',vagUtgar:'',vagId:'',tonlage:'rak',gemini:'',brave:'',kallor:['ddg','bing','osm','gemini','brave','sajt'],kKund:'1510',kRot:'1513',kBank:'1930',kMoms:'2610',kTj:'3041',kVara:'3001',kAvr:'3740',gClientId:'',vdNamn:'',driftNamn:'',beloppsGrans:10000,motesDag:15,certForetagUtgar:'',kUtm:'2750',avfMott:'',avfMottOrg:'',avfMottAdr:'',avfRegDatum:'',avfAnmDatum:'',swish:'',progFskatt:0,progFasta:0,progBuffert:20000};
 
 /* ===== Lagring ===== */
 const KEY='kf_v2';
@@ -322,7 +322,7 @@ function render(){
  $('#sidefoot').innerHTML=`Data sparas lokalt i den här webbläsaren.<br>${lb===null?'<b style="color:var(--bad)">Ingen backup tagen ännu</b>':lb>7?`<b style="color:var(--warn)">Senaste backup: ${lb} dagar sedan</b>`:`Senaste backup: ${lb===0?'idag':lb+' d sedan'}`}`;
  $('#topact').innerHTML=`<button class="btn sm pri" id="enrchip" data-act="enrichOpen" style="${ENR.running?'':'display:none'}">🔎 Söker ${Math.min(ENR.i+1,ENR.queue.length)}/${ENR.queue.length}</button><button class="btn sm" data-act="impOpen">📥<span class="tl"> Från fil</span></button><button class="btn sm" data-act="backup">💾<span class="tl"> Backup</span></button><button class="btn sm pri" data-act="newInv">+ Faktura</button>`;
  const v=$('#view');const st=v.scrollTop;
- v.innerHTML=({idag:vIdag,kunder:vKunder,fakturor:vFakturor,jobb:()=>injectTop(vJobb(),plCard()),gastuber:()=>injectTop(vTubes(),avfCard()+matCard()),ekonomi:vEkonomi,personal:vPersonal,installningar:vSet})[S.ui.tab]();
+ v.innerHTML=({idag:vIdag,kunder:vKunder,fakturor:vFakturor,jobb:()=>injectTop(vJobb(),plCard()),gastuber:()=>injectTop(vTubes(),avfCard()+matCard()),ekonomi:()=>injectTop(vEkonomi(),progCard()),personal:vPersonal,installningar:vSet})[S.ui.tab]();
  try{setGroup()}catch(e){}try{startHook()}catch(e){}
  v.scrollTop=st}
 
@@ -447,7 +447,7 @@ function vSet(){const s=S.settings,A={a:'data-s'},ok=toolsOK();
  ${inp('Adress','adress',s.adress,{...A,w:'f2'})}${inp('Postnr','postnr',s.postnr,A)}${inp('Ort','ort',s.ort,A)}${inp('Styrelsens säte','sate',s.sate,A)}${inp('Telefon','tel',s.tel,A)}${inp('E-post (på fakturor)','epost',s.epost,{...A,t:'email'})}${inp('Webb','webb',s.webb,A)}${inp('Vår referens (namn)','referens',s.referens,A)}
  ${chk('Godkänd för F-skatt','fskatt',s.fskatt,A)}</div>
  <div id="orgwarn">${orgWarn()}</div></div>
- <div class="card"><h3>Betalning & villkor</h3><div class="grid g3">${inp('Bankgiro','bankgiro',s.bankgiro,A)}${inp('Plusgiro','plusgiro',s.plusgiro,A)}${inp('IBAN','iban',s.iban,A)}${inp('BIC','bic',s.bic,A)}${inp('Betalningsvillkor (dagar)','villkor',s.villkor,{...A,t:'number',n:1})}${inp('Dröjsmålsränta (text på faktura)','ranta',s.ranta,{...A,w:'f3'})}</div></div>
+ <div class="card"><h3>Betalning & villkor</h3><div class="grid g3">${inp('Bankgiro','bankgiro',s.bankgiro,A)}${inp('Plusgiro','plusgiro',s.plusgiro,A)+inp('Swish (företagsnummer, 123 …)','swish',s.swish||'',A)}${inp('IBAN','iban',s.iban,A)}${inp('BIC','bic',s.bic,A)}${inp('Betalningsvillkor (dagar)','villkor',s.villkor,{...A,t:'number',n:1})}${inp('Dröjsmålsränta (text på faktura)','ranta',s.ranta,{...A,w:'f3'})}</div></div>
  <div class="card"><h3>Certifiering F-gas (INCERT)</h3><div class="grid g3">${inp('Företagscertifikat nr','certForetag',s.certForetag,A)}${inp('Personcertifikat nr','certPerson',s.certPerson,A)}${inp('Ansvarig tekniker','tekniker',s.tekniker,A)}${sel('Kategori','certKat',s.certKat,['Kategori I','Kategori II','Kategori III','Kategori IV'],A)}</div></div>
  <div class="card"><h3>Priser (föreslås när du skapar fakturarader)</h3><div class="grid g4">${[['timpris','Timpris ex moms'],['bil','Servicebil/inställelse'],['fgasAdmin','F-gasadministration'],['jourTim','Jour per timme'],['jourMin','Jour minst (timmar)'],['raddning1','Räddningsbesök – första aggregat (inkl. besök)'],['raddning2','Räddningsbesök – per extra aggregat'],['paslag','Påslag reservdelar (%)'],['gaspris','Köldmedium kr/kg ex moms']].map(([k,l])=>inp(l,k,s[k],{...A,t:'number',n:1})).join('')}</div><div class="xs mut" style="margin-top:8px">Alla priser ex moms. Moms 25 % läggs på automatiskt.</div></div>
  ${avtalCard()}
@@ -500,7 +500,7 @@ function sheetHTML(f){const k=f.kund,s=f.sal,t=f.calc;
  ${f.gas?`<div class="box"><b>Köldmedium (F-gas).</b> ${esc(f.gas.gas)} · ${num(f.gas.kg)} kg · GWP ${f.gas.gwp} · ${num(f.gas.gwp*f.gas.kg/1000)} ton CO₂e · ursprung: ${esc(f.gas.ursprung)} · tub ${esc(f.gas.tub)}${f.gas.aggregat?` · aggregat: ${esc(f.gas.aggregat)}`:''}</div>`:''}
  ${f.typ==='kredit'&&f.anledning?`<div class="sm" style="margin-top:10px"><b>Anledning till kreditering:</b> ${esc(f.anledning)}</div>`:''}
  ${f.notering?`<div class="sm" style="margin-top:10px">${esc(f.notering).replace(/\n/g,'<br>')}</div>`:''}
- ${f.typ==='kredit'?`<div class="pay"><div><div class="lbl">Krediterat belopp</div><b style="font-size:22px">${kr(t.att)}</b></div><div><div class="lbl">Hantering</div>Beloppet avräknas mot fakturan ${esc(f.krediterar)} eller återbetalas till kunden. Ingen betalning behövs från kunden.</div></div>`:`<div class="pay"><div><div class="lbl">Att betala</div><b style="font-size:22px">${kr(t.att)}</b></div><div><div class="lbl">Förfallodatum</div><b>${f.forfaller}</b></div><div><div class="lbl">Betala till</div>${s.bankgiro?`Bankgiro <b>${esc(s.bankgiro)}</b><br>`:''}${s.plusgiro?`Plusgiro <b>${esc(s.plusgiro)}</b><br>`:''}${s.iban?`IBAN ${esc(s.iban)}${s.bic?' · BIC '+esc(s.bic):''}<br>`:''}Betalningsreferens <b>${esc(f.ocr)}</b></div></div>`}
+ ${f.typ==='kredit'?`<div class="pay"><div><div class="lbl">Krediterat belopp</div><b style="font-size:22px">${kr(t.att)}</b></div><div><div class="lbl">Hantering</div>Beloppet avräknas mot fakturan ${esc(f.krediterar)} eller återbetalas till kunden. Ingen betalning behövs från kunden.</div></div>`:`<div class="pay"><div><div class="lbl">Att betala</div><b style="font-size:22px">${kr(t.att)}</b></div><div><div class="lbl">Förfallodatum</div><b>${f.forfaller}</b></div><div><div class="lbl">Betala till</div>${s.bankgiro?`Bankgiro <b>${esc(s.bankgiro)}</b><br>`:''}${s.plusgiro?`Plusgiro <b>${esc(s.plusgiro)}</b><br>`:''}${s.iban?`IBAN ${esc(s.iban)}${s.bic?' · BIC '+esc(s.bic):''}<br>`:''}${f.typ!=='kredit'&&s.swish?`Swish <b>${esc(s.swish)}</b><br>`:''}Betalningsreferens <b>${esc(f.ocr)}</b></div></div>${swishBox(f,t,s)}`}
  <div class="foot"><b>${esc(s.foretag)}</b> · Org.nr ${esc(fmtOrg(s.orgnr))} · Momsreg.nr ${esc(momsnrFrom(s.orgnr))} · ${s.fskatt?'Godkänd för F-skatt':'Ej godkänd för F-skatt'} · Säte: ${esc(s.sate)}<br>${s.certForetag||s.certPerson?`F-gascertifiering: ${esc(s.certKat)} · ${esc(s.certForetag)} · ${esc(s.tekniker)} ${esc(s.certPerson)}<br>`:''}${esc(s.ranta)}${f.typ!=='kredit'&&+s.paminnAvgift>0?` Vid betalning efter förfallodagen tas en påminnelseavgift på ${num(Math.min(60,+s.paminnAvgift),0)} kr ut.`:''}</div></div>`}
 function openInvView(id){const f=S.fakturor.find(x=>x.id===id);if(!f)return;openModal({title:(f.typ==='kredit'?'Kreditfaktura ':'Faktura ')+f.nummer,cls:'a4w',wide:true,body:()=>sheetHTML(f),foot:()=>`<button class="btn" data-act="close">Stäng</button><button class="btn pri" data-act="sendInv" data-id="${f.id}">✉ Skicka som PDF</button><button class="btn" data-act="print">🖨 Skriv ut / spara som PDF</button>`})}
 
@@ -1409,7 +1409,7 @@ async function gemSearchCall(body){const list=await gemModelList();if(!list.leng
  const e=new Error('Gemini-kvoten är slut för alla modeller på din gratisnyckel just nu (429).');e.quota=true;e.detail=lastQuota;throw e}
 
 /* ===== I. Säkerhet (backup), Idag-förenklingar och verklighetstest ===== */
-const APPV='5.5';
+const APPV='5.6';
 window.__ERR=window.__ERR||[];
 window.addEventListener('error',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' '+(e.message||'fel')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(__ERR.length>20)__ERR.shift()}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{__ERR.push(new Date().toISOString().slice(0,16)+' löfte: '+String((e.reason&&e.reason.message)||e.reason))}catch(_){}});
@@ -3400,6 +3400,58 @@ Object.assign(ACT,{
  async skvPay(){const per=lnUi().per,T=lonMonth(per);if(!T.rows.length||T.betald)return;const dt=today();if(bokLocked(dt))return toast('Perioden är låst','bad');if(!await askConfirm(`Bokför betalning av ${kr(T.betala)} till Skatteverket (skatt ${kr(T.skatt)} + avgifter ${kr(T.ag)}) ${dt}? Gör det först när du faktiskt betalat.`,{ok:'Bokför'}))return;
   const st=S.settings,v={id:uid(),vnr:bokNext('M',dt),datum:dt,text:`Betalning skatt och avgifter ${per}`,rader:[{konto:st.kSkatt,d:T.skatt,k:0},{konto:st.kAgSkuld,d:T.ag,k:0},{konto:st.kBank||'1930',d:0,k:T.betala}].filter(r=>r.d||r.k),rattar:'',skapad:new Date().toISOString()};(S.verifikat=S.verifikat||[]).unshift(v);T.rows.forEach(r=>{r.s.skvVnr=v.vnr;r.s.skvDatum=dt});save();auditAdd('Lön',`Betalning till Skatteverket ${per} bokförd (${v.vnr}, ${num(T.betala)} kr)`);render();toast('Bokförd som '+v.vnr,'ok')}});
 document.addEventListener('change',e=>{const el=e.target;if(el&&el.dataset&&el.dataset.ln){const u=lnUi();u[el.dataset.ln]=el.value;render()}});
+/* ===== QR-kod (byte-läge, felrättning M, version 1–10) för Swish (v5.6) ===== */
+const QR=(()=>{const EC=[0,[26,10,[[1,16]]],[44,16,[[1,28]]],[70,26,[[1,44]]],[100,18,[[2,32]]],[134,24,[[2,43]]],[172,16,[[4,27]]],[196,18,[[4,31]]],[242,22,[[2,38],[2,39]]],[292,22,[[3,36],[2,37]]],[346,26,[[4,43],[1,44]]]];
+ const AL=[0,[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50]];
+ const mul=(x,y)=>{let z=0;for(let i=7;i>=0;i--){z=(z<<1)^((z>>>7)*0x11D);z^=((y>>>i)&1)*x}return z&255};
+ const rsDiv=d=>{const r=new Array(d).fill(0);r[d-1]=1;let root=1;for(let i=0;i<d;i++){for(let j=0;j<d;j++){r[j]=mul(r[j],root);if(j+1<d)r[j]^=r[j+1]}root=mul(root,2)}return r};
+ const rsRem=(data,dv)=>{const r=dv.map(()=>0);for(const b of data){const f=b^r.shift();r.push(0);dv.forEach((c,i)=>{r[i]^=mul(c,f)})}return r};
+ function encode(text){const bytes=[...new TextEncoder().encode(text)];let v=1;for(;v<=10;v++){const cap=EC[v][2].reduce((a,[n,k])=>a+n*k,0);if(4+(v<10?8:16)+bytes.length*8<=cap*8)break}if(v>10)throw new Error('För lång text för QR');
+  const [tot,ecl,grp]=EC[v],cap=grp.reduce((a,[n,k])=>a+n*k,0),bits=[];const put=(val,len)=>{for(let i=len-1;i>=0;i--)bits.push((val>>>i)&1)};
+  put(4,4);put(bytes.length,v<10?8:16);bytes.forEach(b=>put(b,8));put(0,Math.min(4,cap*8-bits.length));while(bits.length%8)bits.push(0);
+  const data=[];for(let i=0;i<bits.length;i+=8)data.push(parseInt(bits.slice(i,i+8).join(''),2));for(let p=0;data.length<cap;p++)data.push(p%2?0x11:0xEC);
+  const blocks=[];let k=0;grp.forEach(([n,len])=>{for(let i=0;i<n;i++){blocks.push(data.slice(k,k+len));k+=len}});const dv=rsDiv(ecl),ecs=blocks.map(b=>rsRem(b,dv)),out=[];
+  const mx=Math.max(...blocks.map(b=>b.length));for(let i=0;i<mx;i++)blocks.forEach(b=>{if(i<b.length)out.push(b[i])});for(let i=0;i<ecl;i++)ecs.forEach(e=>out.push(e[i]));
+  const N=17+4*v,M=[...Array(N)].map(()=>Array(N).fill(false)),F=[...Array(N)].map(()=>Array(N).fill(false)),set=(x,y,c)=>{M[y][x]=c;F[y][x]=true};
+  for(let i=0;i<N;i++){set(6,i,i%2===0);set(i,6,i%2===0)}
+  [[3,3],[N-4,3],[3,N-4]].forEach(([cx,cy])=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const x=cx+dx,y=cy+dy;if(x>=0&&x<N&&y>=0&&y<N){const d=Math.max(Math.abs(dx),Math.abs(dy));set(x,y,d!==2&&d!==4)}}});
+  const al=AL[v],L=al.length;for(let i=0;i<L;i++)for(let j=0;j<L;j++){if((i===0&&j===0)||(i===0&&j===L-1)||(i===L-1&&j===0))continue;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(al[i]+dx,al[j]+dy,Math.max(Math.abs(dx),Math.abs(dy))!==1)}
+  const fmt=(mask,draw)=>{const d=(0<<3)|mask;let r=d;for(let i=0;i<10;i++)r=(r<<1)^((r>>>9)*0x537);const b=((d<<10)|r)^0x5412,g=i=>((b>>>i)&1)===1;
+   for(let i=0;i<=5;i++)draw(8,i,g(i));draw(8,7,g(6));draw(8,8,g(7));draw(7,8,g(8));for(let i=9;i<15;i++)draw(14-i,8,g(i));for(let i=0;i<8;i++)draw(N-1-i,8,g(i));for(let i=8;i<15;i++)draw(8,N-15+i,g(i));draw(8,N-8,true)};
+  fmt(0,set);
+  if(v>=7){let r=v;for(let i=0;i<12;i++)r=(r<<1)^((r>>>11)*0x1F25);const b=(v<<12)|r;for(let i=0;i<18;i++){const c=((b>>>i)&1)===1,a=N-11+i%3,bb=Math.floor(i/3);set(a,bb,c);set(bb,a,c)}}
+  let i=0;for(let right=N-1;right>=1;right-=2){if(right===6)right=5;for(let vert=0;vert<N;vert++)for(let j=0;j<2;j++){const x=right-j,up=((right+1)&2)===0,y=up?N-1-vert:vert;if(!F[y][x]&&i<out.length*8){M[y][x]=((out[i>>>3]>>>(7-(i&7)))&1)===1;i++}}}
+  const MASK=[(x,y)=>(x+y)%2===0,(x,y)=>y%2===0,(x,y)=>x%3===0,(x,y)=>(x+y)%3===0,(x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2===0,(x,y)=>x*y%2+x*y%3===0,(x,y)=>(x*y%2+x*y%3)%2===0,(x,y)=>((x+y)%2+x*y%3)%2===0];
+  const apply=m=>{const R=M.map(r=>r.slice());for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(!F[y][x]&&MASK[m](x,y))R[y][x]=!R[y][x];fmt(m,(x,y,c)=>{R[y][x]=c});return R};
+  const pen=R=>{let p=0;for(let y=0;y<N;y++){let run=1;for(let x=1;x<N;x++){if(R[y][x]===R[y][x-1]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+   for(let x=0;x<N;x++){let run=1;for(let y=1;y<N;y++){if(R[y][x]===R[y-1][x]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}
+   for(let y=0;y<N-1;y++)for(let x=0;x<N-1;x++){const c=R[y][x];if(c===R[y][x+1]&&c===R[y+1][x]&&c===R[y+1][x+1])p+=3}
+   const dark=R.reduce((a,r)=>a+r.filter(Boolean).length,0);p+=Math.floor(Math.abs(dark*20-N*N*10)/(N*N))*10;return p};
+  let best=null,bp=1e9;for(let m=0;m<8;m++){const R=apply(m),pp=pen(R);if(pp<bp){bp=pp;best=R}}return best}
+ function svg(text,px){const R=encode(text),N=R.length,q=4,S=N+2*q;let d='';for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(R[y][x])d+=`M${x+q} ${y+q}h1v1h-1z`;
+  return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}" width="${px||120}" height="${px||120}" shape-rendering="crispEdges"><rect width="${S}" height="${S}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`}
+ function png(text,scale){const R=encode(text),N=R.length,q=4,S=(N+2*q)*(scale||6),cv=document.createElement('canvas');cv.width=cv.height=S;const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,S,S);cx.fillStyle='#000';const k=scale||6;for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(R[y][x])cx.fillRect((x+q)*k,(y+q)*k,k,k);return cv.toDataURL('image/png')}
+ return{encode,svg,png}})();
+
+/* ===== Swish på fakturan (v5.6) ===== */
+const swishNr=n=>String(n||'').replace(/\D/g,'');
+function swishBox(f,t,s){const nr=swishNr(s.swish);if(!nr||f.typ==='kredit'||!(t.att>0))return'';let img='';try{img=QR.png(`C${nr};${(+t.att).toFixed(2)};Faktura ${f.nummer};0`,5)}catch(e){}
+ return`<div style="display:flex;gap:14px;align-items:center;margin-top:10px;padding:10px;border:1px solid #d7e3ec;border-radius:10px">${img?`<img src="${img}" style="width:92px;height:92px">`:''}<div class="sm"><b>Betala med Swish</b><br>Skanna koden i Swish-appen, eller swisha ${kr(t.att)} till <b>${esc(s.swish)}</b> och skriv <b>Faktura ${esc(f.nummer)}</b> som meddelande.</div></div>`}
+
+/* ===== Prognos: pengar, skatter och möjligt löneuttag (v5.6) ===== */
+function progCalc(){const s=S.settings,ar=today().slice(0,4);let b={acc:{}};try{b=bokBalances(ar)}catch(e){}const a=k=>(b.acc[k]?b.acc[k].ub:0)/100;
+ const bank=a('1930'),moms=-(a('2610')+a('2620')+a('2630')+a('2640')+a('2650')),agi=-(a('2710')+a('2731')),utm=-a('2750');
+ const kund=S.fakturor.filter(f=>f.typ!=='kredit').reduce((x,f)=>x+outstanding(f),0),lev=(S.utgifter||[]).filter(u=>typeof levOpen==='function'&&levOpen(u)).reduce((x,u)=>x+(+u.brutto||0),0);
+ const fsk=+s.progFskatt||0,fasta=+s.progFasta||0,buf=+s.progBuffert||0;
+ const nu=bank-Math.max(0,moms)-Math.max(0,agi)-Math.max(0,utm)-lev-fsk-fasta-buf,medKund=nu+kund,ag=(+s.agFull||31.42)/100;
+ return{bank,moms,agi,utm,kund,lev,fsk,fasta,buf,nu,medKund,lonNu:Math.max(0,nu/(1+ag)),lonKund:Math.max(0,medKund/(1+ag))}}
+function progCard(){const s=S.settings,A={a:'data-s'},p=progCalc(),row=(l,v,neg,hint)=>`<tr><td>${l}${hint?`<div class="xs mut">${hint}</div>`:''}</td><td class="right" style="${neg&&v>0?'color:var(--bad)':''}">${neg&&v>0?'− ':''}${kr(Math.abs(v))}</td></tr>`;
+ return`<div class="card" style="margin-top:12px"><h3>Prognos – vad finns att ta ut?</h3><div class="sm mut">En uppskattning från bokföringen. Bokför löpande så stämmer den bättre. Ersätter inte redovisningskonsultens bedömning.</div>
+ <div class="grid g2" style="margin-top:8px;align-items:start"><table class="rws" style="width:100%">${row('På företagskontot (bokfört)',p.bank,false)}${row('Moms att betala',Math.max(0,p.moms),true,'Utgående minus ingående moms som inte är betald')}${row('Skatt och arbetsgivaravgifter (AGI)',Math.max(0,p.agi),true)}${p.utm>0?row('Löneutmätning att betala till Kronofogden',p.utm,true):''}${row('Obetalda leverantörsfakturor',p.lev,true)}${row('Preliminärskatt för bolaget denna månad',p.fsk,true)}${row('Fasta kostnader en månad',p.fasta,true)}${row('Buffert',p.buf,true)}
+ <tr><td><b>Kvar att använda nu</b></td><td class="right"><b style="color:var(--${p.nu<0?'bad':'ok'})">${kr(p.nu)}</b></td></tr>${row('+ Kunderna är skyldiga',p.kund,false,'Kommer in när fakturorna betalas')}<tr><td><b>Kvar när kunderna har betalat</b></td><td class="right"><b>${kr(p.medKund)}</b></td></tr></table>
+ <div><div class="step ${p.lonNu>0?'ok':'warn'}"><div>💰</div><div class="sm"><b>Möjlig bruttolön just nu: ${kr(p.lonNu)}</b><br>Med arbetsgivaravgift ${num(+s.agFull||31.42)} % ovanpå. När kunderna har betalat: ${kr(p.lonKund)}.<br>Kom ihåg att lön och bonus ska godkännas av VD.</div></div>
+ <div class="grid g1" style="margin-top:8px">${inp('Preliminärskatt bolaget kr/mån (från skattekontot)','progFskatt',s.progFskatt||0,{...A,n:1})}${inp('Fasta kostnader kr/mån (försäkring, telefon, bil, lokal …)','progFasta',s.progFasta||0,{...A,n:1})}${inp('Buffert som alltid ska ligga kvar kr','progBuffert',s.progBuffert===undefined?20000:s.progBuffert,{...A,n:1})}</div><div class="xs mut">Ändra en siffra och byt flik så räknas prognosen om.</div></div></div></div>`}
+
 /* ===== Material & lager i bilen (v5.5) ===== */
 const artPris=a=>+a.utpris>0?+a.utpris:r2((+a.inpris||0)*(1+(a.paslag!==undefined&&a.paslag!==''?+a.paslag:(+S.settings.paslag||0))/100));
 const artById=id=>(S.artiklar||[]).find(a=>a.id===id);
