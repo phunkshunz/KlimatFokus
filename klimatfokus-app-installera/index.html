@@ -5267,7 +5267,7 @@ Object.assign(ACT,{
 
 
 /* ===== ao_uppdat: säker uppdatering utan att röra datan, tomvarning och uppdateringsrad ===== */
-function updRemoteVer(){return fetch('index.html',{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/const APPV='([^']+)'/.exec(t);return m?m[1]:''}).catch(()=>'')}
+function updRemoteVer(){return fetch('index.html?u='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/const APPV='([^']+)'/.exec(t);return m?m[1]:''}).catch(()=>'')}
 async function updSafe(){try{if(window.KFS&&KFS.flush)await KFS.flush()}catch(e){}try{await snapNow('Före uppdatering')}catch(e){}}
 async function updGo(){await updSafe();
  try{if('serviceWorker'in navigator){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)try{await r.update()}catch(e){}}}catch(e){}
