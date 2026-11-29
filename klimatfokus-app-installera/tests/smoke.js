@@ -34,7 +34,8 @@ let fails = 0; const ok = (c, t) => { console.log((c ? '✅ ' : '❌ ') + t); if
       // skrapans bortval, matchning, systemdok
       o.match = kjMatch('ahlsell bromma')[0].p.namn === 'Ahlsell Bromma';
       o.sysdok = sysdokSheet().includes('Verifikationsserier');
-      { const d={...newRisk({aggregat:[]}),p:25,V:4}; const a=riskEval(d).lev; d.p=2; d.V=10; const b2=riskEval(d).lev; d.medium='Vätska'; d.p=25; o.risk=[a,b2,riskEval(d).lev].join(','); }
+      o.ackStd = newRisk({aggregat:[]}).ackNamn.includes('2626');
+      { const d={...newRisk({aggregat:[]}),p:25,V:4,ack:false}; const a=riskEval(d).lev; d.p=2; d.V=10; const b2=riskEval(d).lev; d.medium='Vätska'; d.p=25; o.risk=[a,b2,riskEval(d).lev].join(','); }
       o.gas = gasPris('R410A') > 0 && gasPris('R32') > 0;
       return o });
     const tag = vp.width < 500 ? ' (mobil)' : ' (dator)';
@@ -48,6 +49,7 @@ let fails = 0; const ok = (c, t) => { console.log((c ? '✅ ' : '❌ ') + t); if
     ok(r.rak, 'brutet räkenskapsår räknas rätt');
     ok(r.match, 'Kör till hittar grossist');
     ok(r.sysdok, 'systemdokumentation skapas');
+    ok(r.ackStd, 'riskbedömning: Frigotech är förvalt kontrollorgan');
     ok(r.risk==='bad,ok,ok', 'riskbedömning: kväve 25 bar/4 l kräver ackrediterat organ, 2 bar/10 l undantag, vätska ok');
     ok(r.gas, 'köldmedium har aldrig pris 0');
     ok(!errs.length, 'inga JS-fel' + tag + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
