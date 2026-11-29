@@ -35,7 +35,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from html.parser import HTMLParser
 from urllib import robotparser
 
-VERSION = '1.9'
+VERSION = '2.0'
 PORT = 8765
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_FILE = os.path.join(HERE, 'klimatfokus_skrapa_cache.json')
@@ -807,6 +807,11 @@ class Agg:
                     if v:
                         e[k] = v
 
+    def boost(self, field, pred, delta):
+        for k, e in self.f.get(field, {}).items():
+            if pred(k, e):
+                e['p'] *= (1 - delta)
+
     def out(self, field, limit=4):
         rows = []
         for e in self.f.get(field, {}).values():
@@ -820,20 +825,28 @@ class Agg:
 
 
 def merge_extract(agg, ex, source, url, factor, expect_ort=''):
+    eo = (expect_ort or '').lower().strip()
+    # v2.0: kedjor (ICA, Circle K, Tele2 …): sidan har adresser men ingen i kundens ort -> troligen huvudkontoret
+    hq = bool(eo and ex['addrs'] and not any(eo in (a.get('city') or '').lower() for a in ex['addrs']))
+    pf = factor * (0.7 if hq else 1.0)
     for o, c in ex['orgnrs'].items():
         agg.add('orgnr', o, o, min(0.95, c * factor), source, url)
     for dig, (disp, c) in ex['phones'].items():
-        agg.add('telefon', dig, disp, min(0.95, c * factor), source, url)
+        agg.add('telefon', dig, disp, min(0.95, c * pf), source, url)
     for e, c in ex['emails'].items():
-        agg.add('epost', e, e, min(0.95, c * factor), source, url)
+        agg.add('epost', e, e, min(0.95, c * pf), source, url)
     for a in ex['addrs']:
         c = a['conf'] * factor
-        if expect_ort and a.get('city') and expect_ort.lower() in a['city'].lower():
-            c = min(0.95, c + 0.1)
+        if eo and a.get('city'):
+            if eo in a['city'].lower():
+                c = min(0.95, c + 0.1)
+            else:
+                c *= 0.55   # adress i annan ort än kunden
+
         key = re.sub(r'\W+', '', (a['street'] + a['zip']).lower())
         agg.add('adress', key, a['street'], min(0.95, c), source, url, postnr=a['zip'], ort=a['city'])
     for pp in ex['persons']:
-        agg.add('kontakter', pp['namn'].lower(), pp['namn'], min(0.9, pp.get('konf', 0.5) * factor), source, url,
+        agg.add('kontakter', pp['namn'].lower(), pp['namn'], min(0.9, pp.get('konf', 0.5) * pf), source, url,
                 roll=pp.get('roll', ''), epost=pp.get('epost', ''), tel=pp.get('tel', ''))
 
 
@@ -857,6 +870,48 @@ ROLE_MAIL = ('styrelsen', 'styrelse', 'ordforande', 'ordf', 'info', 'kontakt', '
 
 def is_brf(name):
     return bool(BRF_RE.search(name or ''))
+
+
+# v2.0: kunder som heter som en fastighet ("Magneten 25", "Vallentuna 1:474 AB", "Skultuna 3")
+FAST_RE = re.compile(r'^[A-ZÅÄÖa-zåäö][\wåäöÅÄÖé\-]{2,}(?:\s[A-ZÅÄÖa-zåäö][\wåäöÅÄÖé\-]{1,}){0,2}\s\d{1,4}(?::\d{1,4})?(?:\s+(?:AB|HB|KB))?$')
+
+
+def is_fastighet(name):
+    return bool(FAST_RE.match((name or '').strip())) and not is_brf(name)
+
+
+def split_name_addr(name):
+    """'Tele2 Sverige, Borgarfjordsgatan 16' -> ('Tele2 Sverige', 'Borgarfjordsgatan 16')"""
+    if ',' in name:
+        base, rest = name.split(',', 1)
+        rest = rest.strip()
+        if re.search(r'[A-Za-zÅÄÖåäö]{3,}\s?\d', rest) and len(base.strip()) >= 2:
+            return base.strip(), rest
+    return name, ''
+
+
+OWNER_RES = [
+    (re.compile(r'\b((?:Brf|BRF|Bostadsrättsföreningen|Bostadsrättsförening)\s+[A-ZÅÄÖ0-9][\wåäöÅÄÖé\-]*(?:\s(?:nr\s)?[A-ZÅÄÖ0-9][\wåäöÅÄÖé\-]*){0,3})'), 0.6),
+    (re.compile(r'\b((?:HSB\s+Brf|Riksbyggen\s+Brf)\s+[A-ZÅÄÖ0-9][\wåäöÅÄÖé\-]*(?:\s[A-ZÅÄÖ0-9][\wåäöÅÄÖé\-]*){0,2})'), 0.6),
+    (re.compile(r'\b([A-ZÅÄÖ][\wåäöÅÄÖé&\-]+(?:\s[A-ZÅÄÖ][\wåäöÅÄÖé&\-]+){0,2}\s(?:Fastigheter|Fastighets\s?AB|Fastighet\s?AB|Förvaltning\s?AB|Fastighetsförvaltning\s?AB|Bostäder\s?AB|Bostads\s?AB))\b'), 0.5),
+    (re.compile(r'(?:ägs|förvaltas)\s+av\s+([A-ZÅÄÖ][\wåäöÅÄÖé&\-]+(?:\s[A-ZÅÄÖ][\wåäöÅÄÖé&\-]+){0,3})'), 0.55),
+]
+OWNER_BAD = re.compile(r'^(?:Brf|BRF|Bostadsrättsförening(?:en)?)\s+(?:i|på|och|med|för|som|är|nära|vid|lägenhet)\b', re.I)
+
+
+def find_owners(text):
+    out = {}
+    for rx, w in OWNER_RES:
+        for m in rx.finditer(text or ''):
+            n = ' '.join(m.group(1).split()).rstrip('.,;:')
+            if len(n) < 6 or len(n) > 60 or OWNER_BAD.match(n):
+                continue
+            n = re.sub(r'^BRF\b', 'Brf', n)
+            n = re.sub(r'^(?:Kontakta|Kontakt|Hos|Om|Från|Via|Till|Med|Och|Hyr|Hyresvärd|Ring|Mejla|Se|Läs)\s+', '', n)
+            if len(n) < 6:
+                continue
+            out[n] = max(out.get(n, 0), w)
+    return list(out.items())
 
 
 def find_forvaltare(text, url=''):
@@ -1216,9 +1271,13 @@ def enrich(req, sources=None, use_cache=True):
     if not name:
         return {'ok': False, 'fel': 'namn saknas'}
     ort = (req.get('ort') or req.get('kommun') or '').strip()
+    kommun = (req.get('kommun') or ort).strip()
+    name, addr_in = split_name_addr(name)
+    adress = (req.get('adress') or addr_in or '').strip()
+    fast = is_fastighet(name)
     orgnr_in = valid_orgnr(req.get('orgnr', '')) or ''
     sources = [s for s in (sources or ALL_SOURCES) if s in ALL_SOURCES]
-    key = hashlib.sha1(('|'.join([name.lower(), orgnr_in, ort.lower()] + sorted(sources))).encode('utf-8')).hexdigest()
+    key = hashlib.sha1(('|'.join([VERSION, name.lower(), orgnr_in, ort.lower(), adress.lower()] + sorted(sources))).encode('utf-8')).hexdigest()
     cache = load_cache()
     if use_cache and key in cache and time.time() - cache[key]['ts'] < CACHE_DAYS * 86400:
         r = dict(cache[key]['res'])
@@ -1238,15 +1297,50 @@ def enrich(req, sources=None, use_cache=True):
     if 'brave' in sources and now_left(t0) > 10:
         stat['brave'].update(status='ok', info='')
         hits += [dict(h, via='brave') for h in brave_search(q1, keys.get('brave', ''), stat['brave'])]
+    eng = 'bing' if 'bing' in sources else ('ddg' if 'ddg' in sources else '')
+    # v2.0: få riktiga träffar -> sök en gång till utan citattecken (Bing tål fler sökningar)
+    if eng and not fast and sum(1 for h in hits if not is_directory(h['url'])) < 3 and now_left(t0) > 18:
+        hits += [dict(h, via=eng) for h in run_search(eng, ('%s %s' % (name, ort)).strip(), stat[eng])]
+    # v2.0: fastighetsnamn och adresser -> leta upp ägare / bostadsrättsförening / förvaltare via adress och kommun
+    site_name = name
     brf = is_brf(name)
+    if eng and (fast or brf or (adress and not orgnr_in)):
+        qs = []
+        if adress:
+            qs.append('"%s" %s' % (adress, ort or kommun))
+        if fast:
+            qs.append('"%s" %s fastighet' % (name, kommun or ort))
+        if adress and not brf:
+            qs.append('"%s" %s bostadsrättsförening' % (adress, ort or kommun))
+        sm = re.match(r'[A-Za-zÅÄÖåäöé\- ]+', adress or '')
+        street = sm.group(0).strip().lower() if sm else ''
+        for q in qs:
+            if now_left(t0) < 20:
+                break
+            for h in run_search(eng, q, stat[eng]):
+                txt = h['title'] + ' ' + h['snippet']
+                near = 1.0 if (street and street in txt.lower()) or (fast and name.lower() in txt.lower()) else 0.65
+                if is_directory(h['url']) and near < 1:
+                    continue
+                for own, w in find_owners(txt):
+                    agg.add('agare', re.sub(r'^bostadsrättsförening(?:en)?\b', 'brf', re.sub(r'^(?:hsb|riksbyggen)\s+', '', own.lower())), own, min(0.85, w * near), eng, h['url'])
+                for disp, c in find_forvaltare(txt, h['url']):
+                    agg.add('forvaltare', disp.lower(), disp, min(0.7, (0.35 * c + 0.1) * near), eng, h['url'])
+        best = agg.out('agare', 1)
+        if best and best[0]['konf'] >= 0.45:
+            site_name = best[0]['v']
+            stat[eng]['info'] = (stat[eng].get('info') or '') + ' · ägare/förening: %s' % site_name
+            if now_left(t0) > 18:
+                hits += [dict(h, via=eng) for h in run_search(eng, '"%s" %s' % (site_name, ort or kommun), stat[eng])]
+            brf = brf or is_brf(site_name)
     if brf:
-        q2 = '"%s" %s styrelse kontakt förvaltare' % (name, ort)
+        q2 = '"%s" %s styrelse kontakt förvaltare' % (site_name, ort)
         for kind in ('ddg', 'bing'):
             if kind in sources and now_left(t0) > 25:
                 hits += [dict(h, via=kind) for h in run_search(kind, q2, stat[kind])]
                 break
         for h in hits:
-            if max(name_sim(name, h['title']), name_sim(name, h['snippet'])) >= 0.5:
+            if max(name_sim(site_name, h['title']), name_sim(site_name, h['snippet'])) >= 0.5:
                 for disp, c in find_forvaltare(h['title'] + ' ' + h['snippet'], h['url']):
                     agg.add('forvaltare', disp.lower(), disp, 0.45 * c + 0.1, h['via'], h['url'])
     website = ''
@@ -1282,12 +1376,12 @@ def enrich(req, sources=None, use_cache=True):
         if is_directory(h['url']):
             continue
         root = '%s://%s' % (urllib.parse.urlsplit(h['url']).scheme, urllib.parse.urlsplit(h['url']).netloc)
-        sc = site_score(name, h['url'], h['title'], h['snippet'])
+        sc = max(site_score(name, h['url'], h['title'], h['snippet']), site_score(site_name, h['url'], h['title'], h['snippet']) if site_name != name else 0)
         if root not in cands or sc > cands[root][0]:
             cands[root] = (sc, h['url'], root)
     for w in dir_sites:
         root = '%s://%s' % (urllib.parse.urlsplit(w).scheme, urllib.parse.urlsplit(w).netloc)
-        sc = site_score(name, w, '', '') + 0.25
+        sc = site_score(site_name, w, '', '') + 0.25
         if root not in cands or sc > cands[root][0]:
             cands[root] = (min(sc, 1.0), w, root)
     ranked = sorted(cands.values(), reverse=True)
@@ -1315,7 +1409,7 @@ def enrich(req, sources=None, use_cache=True):
             ex = extract_page(html_text, final)
             fetched[final] = ex
             if i == 1:
-                v = verify_site(name, ex, org_now, ort)
+                v = max(verify_site(name, ex, org_now, ort), verify_site(site_name, ex, org_now, ort) if site_name != name else 0)
                 if v < 0.3:
                     stat['sajt'].update(status='ingen träff', info='%s verkar inte vara rätt företag (matchning %.2f)' % (domain_of(root), v))
                     fetched = {}
@@ -1334,6 +1428,10 @@ def enrich(req, sources=None, use_cache=True):
                         agg.add('epost', e, e, 0.25, 'sajt', final)
         if fetched:
             stat['sajt'].update(status='ok', info='%d sida(or) lästa på %s' % (len(fetched), domain_of(root)))
+            dom = domain_of(root)
+            # v2.0: e-post på företagets egen domän och vd/ägare/ordförande är oftast rätt
+            agg.boost('epost', lambda k, e: k.split('@')[-1] == dom or k.split('@')[-1].endswith('.' + dom), 0.35)
+            agg.boost('kontakter', lambda k, e: re.search(r'\b(vd|verkställande|ägare|delägare|ordförande|platschef|butikschef|fastighets)', (e.get('roll') or '').lower()) is not None, 0.25)
     elif 'sajt' in sources:
         stat['sajt'].update(status='ingen träff', info='Hittade ingen trolig hemsida i sökresultaten')
     bolag = None
@@ -1345,8 +1443,8 @@ def enrich(req, sources=None, use_cache=True):
            'kallor': [stat[s] for s in ALL_SOURCES],
            'falt': {'orgnr': agg.out('orgnr', 3), 'adress': agg.out('adress', 3), 'telefon': agg.out('telefon', 4),
                     'epost': agg.out('epost', 4), 'hemsida': agg.out('hemsida', 2), 'kontakter': agg.out('kontakter', 5),
-                    'forvaltare': agg.out('forvaltare', 2)},
-           'brf': is_brf(name), 'bolag': bolag,
+                    'forvaltare': agg.out('forvaltare', 2), 'agare': agg.out('agare', 3)},
+           'brf': is_brf(site_name), 'fastighet': fast, 'sokt_som': site_name if site_name != name else '', 'bolag': bolag,
            'sek': round(time.time() - t0, 1)}
     # indata-orgnr är inget fynd
     res['falt']['orgnr'] = [o for o in res['falt']['orgnr'] if o['kallor'] != ['indata']]
